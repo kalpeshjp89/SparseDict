@@ -189,3 +189,68 @@ Phase 7: Full-Scale Multi-Task Pre-Training, Scale-Conditioned Routing & Benchma
   - Performance against SwinIR, Restormer, and HAT-L baselines on Urban100, CBSD68, and SOTS test sets.
   - Record wall-clock inference latency using CUDA events over 100 iterations; capture PSNR, SSIM, FLOP reduction, and latency comparisons.
   - Verification: Automatically executes the test suite and exports complete comparison tables in `results/benchmark_summary.json` matching target metrics.
+
+Post-Attempt-4 Roadmap (Phases 1-4; supersedes the open Phase 7 gates)
+
+Context: Attempt 4 finished 50/50 epochs (best e40 PSNR 27.977 / SSIM 0.8577; post-run decay mu 0.1985; trainer acceptance rc 2 because mu 0.2214 > 0.20 and the SR monotonic gate tripped on a validation-set switch - obs #56/#57). Remaining work is organized below. Rules for every task: fixed seeds, identical data splits, one results row per run, and never mark a task complete on epoch completion alone.
+
+Phase 1: Fix Evaluation Hygiene & Diagnose Why Dehazing Is Lagging
+
+- [ ] TODO 1.1 - Audit & Fix Dataset Manifests and Clean Ground-Truth Filtering
+  - Why: In Attempt 4, validation switched splits at epoch 41 on a Rain13K-heavy manifest, and SOTS (1,542) / CBSD68 (544) evaluation counts included degraded/hazy copies treated as clean targets.
+  - Agent instructions: Inspect how training and evaluation manifests are built in `scripts/make_universal_manifest.py`, `data/universal_loader.py`, and `experiments/eval_benchmarks.py`. Deduplicate image paths and filter evaluation ground-truth sets to clean images only (excluding hazy/rainy/noisy input folders). Lock a fixed val and test split across all ablations and epochs so epoch-to-epoch and model-to-model metrics are strictly comparable. Save manifest stats (image count per dataset and task) to a JSON report.
+  - Verification: manifest stats JSON written; split hashes identical across runs; no degraded image appears as a clean target.
+- [ ] TODO 1.2 - Replace Simplified SSIM & Align Degradation Protocols
+  - Why: Current SSIM uses a simplified window metric (~0.99), and synthetic degradations in training vs. `experiments/eval_benchmarks.py` (such as JPEG quality and haze synthesis) have mismatched or non-standard protocols.
+  - Agent instructions: Update `experiments/eval_benchmarks.py` (and add unit tests) to compute standard SSIM (e.g., `skimage.metrics.structural_similarity` with `data_range=1.0`, channel-aware / luminance-aligned as standard in low-level vision) alongside PSNR. Audit haze synthesis (atmospheric light A, transmission t(x) = exp(-beta*d(x)), or depth/synthetic haze formula), noise sigma in {15, 25, 50}, SR bicubic scales (x2, x3, x4), derain, and JPEG quality in both `data/universal_loader.py` and `experiments/eval_benchmarks.py` so training and evaluation degradations match cleanly.
+  - Verification: unit tests for SSIM parity with skimage; degradation audit table (train vs eval parameters) checked into docs/results.
+- [ ] TODO 1.3 - Root-Cause Diagnostic on Dehazing (and Low-Light / High-Noise)
+  - Why: Dehazing scored ~19.32 dB on SOTS and dropped -0.77 dB on average after post-hoc dictionary decay. Dehazing requires global/non-local illumination and depth/haze-density cues rather than tiny local patches alone, and post-hoc coherence decay without fine-tuning can disturb learned representations.
+  - Agent instructions: Create a diagnostic script `experiments/diagnose_dehaze.py` that runs a small fixed batch (e.g., 16 hazy images) through the current checkpoint and logs: (1) input/target intensity ranges and haze transmission distribution, (2) GlobalContextStem output norm and FiLMLayer (gamma, beta) variance across hazy vs. clear patches, (3) EntropyGate bypass rate and `_effective_top_k` on hazy vs. textured regions, (4) per-bank routing weights across the 4 dictionary banks, and (5) pre-decay (`latest.pt` / `best.pt`) vs. post-decay (`final_incoherent.pth`) dehaze PSNR/SSIM. Output a clear diagnostic summary before changing losses or architectures.
+  - Verification: diagnostic summary JSON + printed report; root-cause hypothesis documented in observations.md.
+
+Phase 2: Pre-Training Architecture & Gradient Validation (Fail-Fast)
+
+- [ ] TODO 2.1 - End-to-End Component & Shape/Gradient Audit
+  - Why: Complex multi-branch networks with hard gates, FFT/wavelet transforms, Pixel-Shuffle, and dynamic bank slicing can have silent dead branches, dtype mismatches, or un-updated parameters.
+  - Agent instructions: Write `tests/test_architecture_audit.py` and run it on CPU/GPU before any training ablation. Assert for all scales s in {1, 2, 3, 4} and with `global_context_dim > 0`: exact output shapes (B, 3, s*H, s*W) and finite outputs with no NaNs/Infs; non-zero, finite gradients on stem, GlobalContextStem, FiLMLayer, DegradationAwareRouter, scale embeddings, all 4 dictionary banks (spatial D1, D2, wavelet LL, Fourier rFFT2 amplitude), ParallelDilatedAffineHead, and reconstruction heads (explicitly documenting any intentionally non-differentiable hard-gate buffers); verify `haar_dwt2`/`haar_idwt2` and `rfft2`/`irfft2` inverse reconstruction error is tiny (< 1e-5 in fp32) and dynamic dictionary slicing actually changes active atom counts per scale.
+  - Verification: `pytest tests/test_architecture_audit.py` green on CPU and T4.
+- [ ] TODO 2.2 - Routing Balance, Entropy Gate & Coherence Loss Sanity Check
+  - Why: Collapse onto one bank or over-aggressive coherence penalties can starve tasks like dehazing or hurt convergence.
+  - Agent instructions: Add a short synthetic/micro verification check that logs expert bank utilization percentages, entropy gate active ratios, and `MutualCoherenceLoss` vs. smooth-max coherence behavior. Confirm that freezing dictionary parameters keeps mu(D) strictly constant across optimization steps and that unfreezing with a small LR + coherence regularization behaves predictably without NaNs.
+  - Verification: micro-check script output archived; frozen-dictionary mu drift == 0 over >= 100 steps.
+
+Phase 3: Fast Small-Budget Ablations (Pick Winners Before Full Epochs)
+
+- Scope for all Phase 3 tasks: run in separate output directories with a small budget (e.g., 5-10 epochs with reduced steps/epoch or a fast subset) using identical seeds, data splits, and evaluation metrics. Log every run's final validation PSNR/SSIM (overall and per-task, especially dehaze/SR/denoise), mu(D), and step time into a single `results/ablation_summary.csv` and `.json`.
+- [ ] TODO 3.1 - Ablation A: Dictionary Size & Texture-Focused Capacity (M_e)
+  - Why: Global context and frequency branches handle broad/illumination shifts while spatial banks focus on structural/texture primitives; large per-bank atom counts can increase coherence crowding and compute.
+  - Agent instructions: Add a clean CLI/config sweep in a runner script testing bank atom counts per expert, e.g., M_e in {128, 256, 512} vs. baseline 1024 (with `global_context_dim=64` enabled). Compare per-task PSNR/SSIM, mu(D), parameter count, and forward/backward step time.
+  - Verification: sweep rows in ablation_summary; recommendation documented.
+- [ ] TODO 3.2 - Ablation B: Dehazing & Multi-Task Loss / Context Conditioning
+  - Why: Dehazing underperformed other tasks in prior runs.
+  - Agent instructions: On the small ablation budget, compare: (a) baseline Charbonnier + GDL loss vs. adding a dehaze-friendly loss term (such as frequency/FFT or color/luminance consistency or task sampling balance for dehaze/low-light); (b) current GlobalContextStem conditioning vs. stronger global scene conditioning (e.g., feeding global pooling/stats into both feature modulation and router/head). Pick the variant that improves dehazing without hurting SR or denoising.
+  - Verification: dehaze PSNR/SSIM delta vs. baseline with SR/denoise regressions bounded; winner recorded.
+- [ ] TODO 3.3 - Ablation C: Coherence Curriculum vs. Post-Hoc Decay
+  - Why: Post-hoc coherence decay after epoch 50 lowered mu(D) to 0.1985 but slightly reduced average PSNR (-0.045 dB) and dehaze (-0.77 dB).
+  - Agent instructions: Compare on the small ablation run: (a) extended dictionary freeze + low-LR unfreeze with coherence regularization; (b) post-hoc coherence decay followed by a short fine-tuning/adaptation tail (e.g., 2-3 low-LR epochs) vs. no post-hoc decay. Record both mu(D) and per-task PSNR/SSIM to pick the best trade-off between coherence and restoration accuracy.
+  - Verification: coherence/accuracy trade-off table; winning rule documented for Phase 4.
+- [ ] TODO 3.4 - Ablation D: Architecture & Routing Simplification Check
+  - Why: Ensure every module earns its complexity and no redundant sub-layer slows training or hurts generalization.
+  - Agent instructions: Run quick small-budget checks toggling individual modules (e.g., entropy gate on/off, `global_context_dim=0` vs. 64, or top-1 vs. soft/top-2 warmup schedule) and log exact deltas in `results/ablation_summary.csv`.
+  - Verification: per-toggle deltas recorded; modules that do not earn their cost are flagged.
+
+Phase 4: Full-Scale Training, Baseline Benchmarking & Paper Readiness
+
+- [ ] TODO 4.1 - Select Winning Config & Launch Full Training Run
+  - Why: Scaling up only after small ablations avoids wasting long GPU sessions on suboptimal settings.
+  - Agent instructions: Lock the winning hyperparameters from Phase 3 (M_e, `global_context_dim`, loss weights, task sampling, dictionary freeze/LR schedule, and coherence rule) into a single config/command. Launch full training in a new clean output directory with full checkpointing, per-task validation logging on the fixed clean validation set, and resume-safety checks.
+  - Verification: resume verified by step-log continuity (no fresh-run fallback); acceptance gates evaluated on the fixed split.
+- [ ] TODO 4.2 - Benchmark Against Baselines on Identical Test Sets
+  - Why: A paper needs fair, side-by-side comparisons against established restoration/all-in-one baselines using the exact same metrics and test splits.
+  - Agent instructions: Update `experiments/eval_benchmarks.py` to evaluate the final trained checkpoint alongside 2-3 baseline models (e.g., SwinIR, Restormer, and/or PromptIR/NAFNet depending on available weights) across Urban100, CBSD68 (clean), and SOTS (clean) for SR, denoising, deraining, dehazing, and JPEG restoration. Export standard PSNR, standard SSIM, GFLOPs, parameter count, and GPU latency into `results/benchmark_summary.json` and a formatted comparison table.
+  - Verification: no "pending" baseline entries; identical test splits and metric implementations for all models.
+- [ ] TODO 4.3 - Populate Paper Draft & Verify All Claims
+  - Why: Every experimental number, figure, and claim in the LaTeX draft must match verified outputs with no unverified placeholders.
+  - Agent instructions: Populate the Experiments, Quantitative Comparisons, Ablations, and Efficiency sections in the LaTeX paper using exact numbers from `results/ablation_summary.csv` and `results/benchmark_summary.json`. Include clear discussion of limitations (such as any tasks where baselines still lead or coherence/efficiency trade-offs) and generate plots/visualizations for PSNR/SSIM, mu(D) trajectories, and qualitative visual comparisons.
+  - Verification: every number in the draft traceable to a results file; placeholders removed.
