@@ -1,4 +1,4 @@
-Engineering Implementation Roadmap: MoE-Routed Top-K Sparse Dictionary Transformer
+﻿Engineering Implementation Roadmap: MoE-Routed Top-K Sparse Dictionary Transformer
 
 Principles
 - **Fail-Fast Methodology**: Validate mathematical correctness and gradient flow on synthetic or micro-data before executing full dataset training.
@@ -164,14 +164,14 @@ Phase 7: Full-Scale Multi-Task Pre-Training, Scale-Conditioned Routing & Benchma
   - Save `pretrained_dictionaries.pth` in the configured persistent run directory.
   - Verification: Reload the checkpoint; assert shape $(4096, 64)$ and unit atom norms. Record initial $\mu(D)$; verify the trained model reaches $\max_{i \neq j} \vert{}G_{i,j}\vert{} < 0.15$.
 - **Status (2026-11-06):** Stage A completed; the prior Stage C final coherence $\mu(D)=0.994454$ failed acceptance. A standalone warmup has now produced a Kaggle checkpoint at $\mu(D)=0.198977$; the Stage C retrain and independent Stage A norm assertion remain pending. See [progress](./progress.md#task-71).
-- **Update (2026-11-09):** The warmup recipe was reproduced end-to-end on Colab T4 (30k @lr 0.03/τ 0.02 → μ 0.2126; decay pass @lr 0.005/τ 0.005 → **μ 0.198835 target_met in 30 steps**). The μ<0.20 checkpoint is now persistently saved on Drive `phase7/stage_c_coherence_retrain/` (fixes the ephemeral `/kaggle/working` loss). Two fine-tune attempts from it both ended rc 2: weight 1e-3 → μ 0.2908, weight 1e-2 → μ 0.2511 (dose-responsive drift, obs #42); ask the research agent for the Stage C regularization design.
+- **Update (2026-11-09):** The warmup recipe was reproduced end-to-end on Colab T4 (30k @lr 0.03/Ï„ 0.02 â†’ Î¼ 0.2126; decay pass @lr 0.005/Ï„ 0.005 â†’ **Î¼ 0.198835 target_met in 30 steps**). The Î¼<0.20 checkpoint is now persistently saved on Drive `phase7/stage_c_coherence_retrain/` (fixes the ephemeral `/kaggle/working` loss). Two fine-tune attempts from it both ended rc 2: weight 1e-3 â†’ Î¼ 0.2908, weight 1e-2 â†’ Î¼ 0.2511 (dose-responsive drift, obs #42); ask the research agent for the Stage C regularization design.
 - Coherence follow-up: `scripts/warmup_coherence.py` optimized the global dictionary with Adam and `weight_decay=0`. On Kaggle T4, the 6,000-step pass ended at $\mu=0.255291$; a 30,000-step continuation at LR `0.03`, temperature `0.02` ended at $\mu=0.211872`. A decay pass at LR `0.005`, temperature `0.005` started there and met the strict $\mu<0.20$ gate at $\mu=0.198977` after 30 steps (the script stops on reaching the target). Its output currently exists only in ephemeral `/kaggle/working/`.
 - [x] Task 7.2a: Scale-Conditioned Router & Dynamic Dictionary Slicing (4 hrs) ([progress](./progress.md#task-72a))
   - Implement the scale embedding input in `models/modules/router.py` (`DegradationAwareRouter`): $\mathbf{e}_{\text{scale}}(s) \in \mathbb{R}^{d_s}$ concatenated to pooled tokens before the MLP gate.
   - Add dynamic dictionary slicing by active scale: $s = 1$ standard expert routing across all active banks; $s = 2$ uses half the atoms per bank; $s = 3$ uses three quarters; $s = 4$ unlocks full dictionary capacity $M = 4096$.
   - Wire the Sub-Pixel Convolution (Pixel-Shuffle) reconstruction head for $\times 2/\times 3/\times 4$ so spatial output shifts stay decoupled from dictionary lookup.
   - Verification: Forward on $\times 2/\times 3/\times 4$ returns $3 \times (s \cdot H_{\text{in}}) \times (s \cdot W_{\text{in}})$; routing slices differ per scale; gradients reach the scale embedding.
-- [ ] Task 7.2b: Universal Multi-Task Pre-Training (4 hrs) ([progress](./progress.md#task-72b)) (Attempt 4 FINISHED 50/50 epochs 2026-11-22 after handover resume at e41 on rebuilt public data (15,121 images; val e41+ not comparable with e1–40), obs #56/#57. Trainer acceptance not met: μ 0.2214 at e50; SR monotonic gate failed only because of the val-set switch. Post-run decay → `stage_c_run4/final_incoherent.pth`, μ 0.1985 (< 0.20). Strict gate (μ < 0.15) still open. Next: model-parameter change per senior — needs a NEW output dir.)
+- [ ] Task 7.2b: Universal Multi-Task Pre-Training (4 hrs) ([progress](./progress.md#task-72b)) (Attempt 4 FINISHED 50/50 epochs 2026-11-22 after handover resume at e41 on rebuilt public data (15,121 images; val e41+ not comparable with e1â€“40), obs #56/#57. Trainer acceptance not met: Î¼ 0.2214 at e50; SR monotonic gate failed only because of the val-set switch. Post-run decay â†’ `stage_c_run4/final_incoherent.pth`, Î¼ 0.1985 (< 0.20). Strict gate (Î¼ < 0.15) still open. Next: model-parameter change per senior â€” needs a NEW output dir.)
   - Files: `scripts/prepare_phase7_datasets.py`, `experiments/train_universal.py`, `experiments/phase7_stage_b_colab.ipynb`, `experiments/phase7_stage_c_colab.ipynb`.
   - Stage B: train on combined DIV2K, Flickr2K, CBSD68, SOTS, Outdoor-Rain with $E_{\text{act}} = 2$ for the first 50 epochs to balance loads across spatial and frequency banks, then lock to top-1 routing; apply logit jitter $\epsilon \sim \mathcal{N}(0, 0.1^2)$ against premature router collapse.
   - Stage C: fine-tune full parameters under the unified multi-task loss with strict top-1 expert paths and adaptive entropy-gate thresholding ($\tau_H = \mu_H + 0.1\,\sigma_H$) to bypass dictionary attention on low-complexity regions (flat background, sky).
@@ -183,7 +183,7 @@ Phase 7: Full-Scale Multi-Task Pre-Training, Scale-Conditioned Routing & Benchma
   - Verification: Full Colab run shows decreasing task losses, per-task validation curves, non-collapsed four-expert routing, and $\mu(D)<0.20$ per bank (gate recalibrated 2026-11-09, obs #39; cell 5 in the live Colab notebook enforces `--coherence-target 0.20`).
   - Rerun verification is strict: final checkpoint $\mu(D)<0.15$ and non-decreasing PSNR and SSIM for every task at every validation epoch. The trainer records an acceptance report and returns nonzero if either gate fails. Keep prior artifacts intact in a new run directory; do not mark complete based on epoch completion alone.
   - Kaggle data readiness (2026-11-06): Kaggle API listings confirm candidate files/roots for DIV2K (`DIV2K_train_HR/...`), Flickr2K (`Flickr2K/...`), CBSD68 (`dataset/train/...`), SOTS (`indoor/clear/...`), and Rain13K (`test_resized/...`; an HDF5 alternative is also listed). The Stage B rescue checkpoint/manifests are mounted, but their image paths still point to Colab `/content/drive/...`; these datasets have not been attached or runtime-verified. License audit and source URLs are recorded in `progress.md`; Stage C is blocked pending a decision on Unknown/Other license sources and confirmation that the selected Rain source has suitable image rights.
-- [ ] Task 7.2c: Universal Multi-Task Benchmarking Harness (4 hrs) ([progress](./progress.md#task-72c)) (Re-run 2026-11-22 on attempt 4: final_incoherent.pth vs e40 best.pt, same images — mean PSNR 24.827 vs 24.871; SR +0.07–0.11 on every dataset, dehaze −0.77. Results in `stage_c_run4/benchmark_summary_{final_incoherent,best}.json`. Earlier run3 results in `stage_c_run3/benchmark_summary.json` (PSNR 14.88-31.74 dB). Latency: 9-83ms. Baselines (SwinIR/Restormer/HAT-L) still pending — provide checkpoints. SSIM from simplified window-based metric; may need standard SSIM verification.)
+- [ ] Task 7.2c: Universal Multi-Task Benchmarking Harness (4 hrs) ([progress](./progress.md#task-72c)) (Re-run 2026-11-22 on attempt 4: final_incoherent.pth vs e40 best.pt, same images â€” mean PSNR 24.827 vs 24.871; SR +0.07â€“0.11 on every dataset, dehaze âˆ’0.77. Results in `stage_c_run4/benchmark_summary_{final_incoherent,best}.json`. Earlier run3 results in `stage_c_run3/benchmark_summary.json` (PSNR 14.88-31.74 dB). Latency: 9-83ms. Baselines (SwinIR/Restormer/HAT-L) still pending â€” provide checkpoints. SSIM from simplified window-based metric; may need standard SSIM verification.)
   - Files: `experiments/eval_benchmarks.py`, `results/benchmark_summary.json`.
   - Evaluate across all target tasks: SR $\times 2/\times 3/\times 4$, denoising $\sigma = 15/25/50$, deraining, dehazing, and JPEG cleanup.
   - Performance against SwinIR, Restormer, and HAT-L baselines on Urban100, CBSD68, and SOTS test sets.
@@ -194,7 +194,7 @@ Post-Attempt-4 Roadmap (Phases 1-4; supersedes the open Phase 7 gates)
 
 Context: Attempt 4 finished 50/50 epochs (best e40 PSNR 27.977 / SSIM 0.8577; post-run decay mu 0.1985; trainer acceptance rc 2 because mu 0.2214 > 0.20 and the SR monotonic gate tripped on a validation-set switch - obs #56/#57). Remaining work is organized below. Rules for every task: fixed seeds, identical data splits, one results row per run, and never mark a task complete on epoch completion alone.
 
-Phase 1: Fix Evaluation Hygiene & Diagnose Why Dehazing Is Lagging
+Roadmap Phase 1: Fix Evaluation Hygiene & Diagnose Why Dehazing Is Lagging
 
 - [ ] TODO 1.1 - Audit & Fix Dataset Manifests and Clean Ground-Truth Filtering
   - Why: In Attempt 4, validation switched splits at epoch 41 on a Rain13K-heavy manifest, and SOTS (1,542) / CBSD68 (544) evaluation counts included degraded/hazy copies treated as clean targets.
@@ -209,7 +209,7 @@ Phase 1: Fix Evaluation Hygiene & Diagnose Why Dehazing Is Lagging
   - Agent instructions: Create a diagnostic script `experiments/diagnose_dehaze.py` that runs a small fixed batch (e.g., 16 hazy images) through the current checkpoint and logs: (1) input/target intensity ranges and haze transmission distribution, (2) GlobalContextStem output norm and FiLMLayer (gamma, beta) variance across hazy vs. clear patches, (3) EntropyGate bypass rate and `_effective_top_k` on hazy vs. textured regions, (4) per-bank routing weights across the 4 dictionary banks, and (5) pre-decay (`latest.pt` / `best.pt`) vs. post-decay (`final_incoherent.pth`) dehaze PSNR/SSIM. Output a clear diagnostic summary before changing losses or architectures.
   - Verification: diagnostic summary JSON + printed report; root-cause hypothesis documented in observations.md.
 
-Phase 2: Pre-Training Architecture & Gradient Validation (Fail-Fast)
+Roadmap Phase 2: Pre-Training Architecture & Gradient Validation (Fail-Fast)
 
 - [ ] TODO 2.1 - End-to-End Component & Shape/Gradient Audit
   - Why: Complex multi-branch networks with hard gates, FFT/wavelet transforms, Pixel-Shuffle, and dynamic bank slicing can have silent dead branches, dtype mismatches, or un-updated parameters.
@@ -220,7 +220,7 @@ Phase 2: Pre-Training Architecture & Gradient Validation (Fail-Fast)
   - Agent instructions: Add a short synthetic/micro verification check that logs expert bank utilization percentages, entropy gate active ratios, and `MutualCoherenceLoss` vs. smooth-max coherence behavior. Confirm that freezing dictionary parameters keeps mu(D) strictly constant across optimization steps and that unfreezing with a small LR + coherence regularization behaves predictably without NaNs.
   - Verification: micro-check script output archived; frozen-dictionary mu drift == 0 over >= 100 steps.
 
-Phase 3: Fast Small-Budget Ablations (Pick Winners Before Full Epochs)
+Roadmap Phase 3: Fast Small-Budget Ablations (Pick Winners Before Full Epochs)
 
 - Scope for all Phase 3 tasks: run in separate output directories with a small budget (e.g., 5-10 epochs with reduced steps/epoch or a fast subset) using identical seeds, data splits, and evaluation metrics. Log every run's final validation PSNR/SSIM (overall and per-task, especially dehaze/SR/denoise), mu(D), and step time into a single `results/ablation_summary.csv` and `.json`.
 - [ ] TODO 3.1 - Ablation A: Dictionary Size & Texture-Focused Capacity (M_e)
@@ -240,7 +240,7 @@ Phase 3: Fast Small-Budget Ablations (Pick Winners Before Full Epochs)
   - Agent instructions: Run quick small-budget checks toggling individual modules (e.g., entropy gate on/off, `global_context_dim=0` vs. 64, or top-1 vs. soft/top-2 warmup schedule) and log exact deltas in `results/ablation_summary.csv`.
   - Verification: per-toggle deltas recorded; modules that do not earn their cost are flagged.
 
-Phase 4: Full-Scale Training, Baseline Benchmarking & Paper Readiness
+Roadmap Phase 4: Full-Scale Training, Baseline Benchmarking & Paper Readiness
 
 - [ ] TODO 4.1 - Select Winning Config & Launch Full Training Run
   - Why: Scaling up only after small ablations avoids wasting long GPU sessions on suboptimal settings.
@@ -254,3 +254,4 @@ Phase 4: Full-Scale Training, Baseline Benchmarking & Paper Readiness
   - Why: Every experimental number, figure, and claim in the LaTeX draft must match verified outputs with no unverified placeholders.
   - Agent instructions: Populate the Experiments, Quantitative Comparisons, Ablations, and Efficiency sections in the LaTeX paper using exact numbers from `results/ablation_summary.csv` and `results/benchmark_summary.json`. Include clear discussion of limitations (such as any tasks where baselines still lead or coherence/efficiency trade-offs) and generate plots/visualizations for PSNR/SSIM, mu(D) trajectories, and qualitative visual comparisons.
   - Verification: every number in the draft traceable to a results file; placeholders removed.
+
