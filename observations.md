@@ -613,3 +613,31 @@ Keep this file updated as new observations arise.
     (JPEG q10, different haze model), simplified SSIM (~0.99), baselines
     still pending. Latency 9-83 ms/image on T4; 7.06 forward GFLOPs per
     144x144 patch.
+
+58. **Evaluation hygiene audit: the benchmark was not measuring the
+    training task (2026-12-02, roadmap TODO 1.1/1.2).** Findings in
+    `experiments/eval_benchmarks.py` up to ccee569: (1) eval degradations
+    differed from training — SR bicubic without antialias (training uses
+    antialias=True), JPEG q10 vs q30, haze t~U[0.6,0.8]/A=1 vs
+    t~U[0.65,0.9]/A~U[0.8,1.0], low-light x0.3 vs gamma 1.8-2.6, derain
+    silently falling back to sigma-25 noise on error; no SR mod-crop or
+    border shave. (2) Ground truth included degraded copies: CBSD68 544 =
+    68 x 8 folders (noisy5..50 scored as clean), SOTS 1,542 included hazy
+    images. (3) SSIM was a 3x3 box on the RGB channel mean (saturates
+    ~0.99). (4) `strict=False` loading could silently leave random layers;
+    CPU latency ran the model twice. (5) Trainer validation scores the
+    FIRST 8 images of the validation manifest for every task — with a
+    global shuffle that is ~90% Rain13K, explaining the noisy val curves.
+    (6) **Test leakage**: CBSD68 (68) and SOTS clear (542) are in the
+    training manifests while also being benchmark test sets. Fixes:
+    `data/degradations.py::synthesize` shared by loader and harness (test
+    proves bit-identity with the old training code, 11 tasks x 3 seeds);
+    `evaluation/metrics.py` standard SSIM/PSNR with Y channel, quantization
+    and shave (skimage parity 1e-6); `evaluation/benchmark_sets.py` clean-only
+    GT + real pairs (SOTS indoor/outdoor, Rain100L/H) with fingerprints;
+    harness reads `model_config` from the checkpoint and fails on missing
+    weights (run-4 best.pt: 0 missing/unexpected keys);
+    `make_universal_manifest.py --stratify/--exclude-dir/--dedupe-content/
+    --stats-output` (defaults unchanged). Prior benchmark numbers (obs #47,
+    #57) used the old protocol and are not comparable with new ones.
+    Tests 260 passed / 36 skipped (was 187/36).

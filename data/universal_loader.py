@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import csv
-import io
 from pathlib import Path
 from typing import NamedTuple
 
@@ -12,21 +11,10 @@ import torch.nn.functional as F
 from PIL import Image
 from torch.utils.data import Dataset
 
-from data.micro_loader import SUPPORTED_EXTENSIONS, _make_rain_layer
+from data.degradations import TASK_SCALES, synthesize
+from data.micro_loader import SUPPORTED_EXTENSIONS  # noqa: F401  (re-exported)
 
-TASK_SCALES = {
-    "sr2": 2,
-    "sr3": 3,
-    "sr4": 4,
-    "denoise15": 1,
-    "denoise25": 1,
-    "denoise50": 1,
-    "derain": 1,
-    "desnow": 1,
-    "dehaze": 1,
-    "lowlight": 1,
-    "jpeg": 1,
-}
+__all__ = ["TASK_SCALES", "RestorationSample", "UniversalRestorationDataset"]
 
 
 class RestorationSample(NamedTuple):
@@ -177,57 +165,9 @@ class UniversalRestorationDataset(Dataset[RestorationSample]):
                 low_quality = paired_input[
                     :, top : top + target_size, left : left + target_size
                 ]
-        elif task.startswith("sr"):
-            low_quality = F.interpolate(
-                clean.unsqueeze(0),
-                size=(target_size // scale, target_size // scale),
-                mode="bicubic",
-                align_corners=False,
-                antialias=True,
-            ).squeeze(0).clamp(0, 1)
-        elif task.startswith("denoise"):
-            sigma = int(task.removeprefix("denoise"))
-            noise = torch.randn(clean.shape, generator=generator)
-            low_quality = (clean + noise * (sigma / 255.0)).clamp(0, 1)
-        elif task == "derain":
-            low_quality = (clean + 0.3 * _make_rain_layer(clean, generator)).clamp(0, 1)
-        elif task == "desnow":
-            flakes = (
-                torch.rand((1, target_size, target_size), generator=generator) > 0.995
-            ).to(clean.dtype)
-            flakes = F.max_pool2d(flakes.unsqueeze(0), kernel_size=3, stride=1, padding=1)
-            low_quality = clean * (1 - 0.75 * flakes[0]) + 0.75 * flakes[0]
-        elif task == "dehaze":
-            atmosphere = 0.8 + 0.2 * torch.rand((3, 1, 1), generator=generator)
-            transmission = 0.65 + 0.25 * torch.rand((), generator=generator)
-            low_quality = clean * transmission + atmosphere * (1 - transmission)
-        elif task == "lowlight":
-            gamma = 1.8 + 0.8 * float(torch.rand((), generator=generator))
-            low_quality = clean.clamp_min(1e-6).pow(gamma)
-            low_quality = (low_quality + torch.randn(clean.shape, generator=generator) * 0.01).clamp(0, 1)
         else:
-            jpeg_pixels = (
-                clean.mul(255)
-                .round()
-                .to(torch.uint8)
-                .permute(1, 2, 0)
-                .contiguous()
-            )
-            buffer = io.BytesIO()
-            Image.frombytes(
-                "RGB",
-                (target_size, target_size),
-                bytes(jpeg_pixels.untyped_storage()),
-            ).save(buffer, format="JPEG", quality=30)
-            buffer.seek(0)
-            with Image.open(buffer) as compressed:
-                jpeg = torch.frombuffer(
-                    bytearray(compressed.convert("RGB").tobytes()),
-                    dtype=torch.uint8,
-                )
-            low_quality = jpeg.view(target_size, target_size, 3).permute(
-                2, 0, 1
-            ).contiguous().to(torch.float32).div_(255)
+            # Shared with experiments/eval_benchmarks.py so train/eval match.
+            low_quality = synthesize(clean, task, generator)
 
         return RestorationSample(low_quality, clean, task, scale)
 
