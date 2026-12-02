@@ -641,3 +641,45 @@ Keep this file updated as new observations arise.
     --stats-output` (defaults unchanged). Prior benchmark numbers (obs #47,
     #57) used the old protocol and are not comparable with new ones.
     Tests 260 passed / 36 skipped (was 187/36).
+
+59. **Architecture, routing and coherence audit: three mechanisms are
+    inactive in the trained model (2026-12-02, roadmap TODO 1.3/2.1/2.2).**
+    Measured on run-4 `best.pt` (e40) with `evaluation/architecture_audit.py`,
+    `experiments/routing_sanity_check.py` and `experiments/diagnose_dehaze.py`.
+    (1) **Router is gradient-free in Stage C.** With `active_experts=1`
+    the selected gate is softmax over one logit = exactly 1.0, so
+    `spatial_router.fc1/fc2/scale_embedding` receive zero gradient from every
+    loss term; the load-balance loss sees the same constant 0/1 gates, so
+    `--collapsed-aux-weight` can never act. The scale-conditioned routing
+    learned in Stage B (top-2) was frozen for all 50 Stage C epochs. Top-2
+    restores gradient. (2) **Routing collapse on haze.** On hazy inputs
+    100% of tokens route to the wavelet LL bank (D1/D2 0.0%, Fourier ~0.1%);
+    fused-feature shares are wavelet 99.9%, Fourier 0.07-0.12%, spatial 0
+    (synthetic-haze smoke run; SOTS confirmation pending on Colab). On random
+    synthetic micro-data utilization is [0.05, 0.04, 0.65, 0.27]; run-4
+    validation logged [0, 0, 0.88, 0.12]. (3) **Entropy gate is not
+    learned.** `entropy_gate.vocab_proj` gets no gradient (hard threshold;
+    adaptive k is computed but `_effective_top_k` is never called), entropy
+    stays ~log(256), and the active fraction is ~0.4-0.7 with no textured/
+    flat separation (0.56 vs 0.53). (4) **In-loop coherence loss has no
+    lever.** Frame potential = 61440.0 = its tight-frame floor
+    4*(M^2/d - M) exactly (excess 0.0), hinge 0.0034 (divided by
+    M(M-1) ~ 1e6), smooth-max limb disabled (lambda_max=0 in the model) ->
+    with the dictionary unfrozen at lr 2e-6 and weight 0.05, mu rises
+    ~1.7e-7/step (+8.6e-6 in 50 steps), consistent with 0.2185 -> 0.2214
+    over e36-50; the wavelet bank has the highest mu (0.2192). Frozen
+    dictionary: mu drift exactly 0 over 100 steps. (5) `router.
+    global_context_proj` is never used (gc_proj already outputs
+    global_context_dim). Verified OK: output shapes/finiteness for s=1-4 with
+    and without global context; Haar and rFFT polar round trips 2e-7/1e-6;
+    dynamic slicing uses M/2 (x2), 3M/4 (x3), M (x1/x4) rows; stem, global
+    context stem, FiLM, affine head, projections, dictionary and heads all
+    receive gradient (FiLM/affine are zero-initialized and dead only before
+    the first step; trained weights are non-zero). Fourier-branch
+    resolution hypothesis not supported on synthetic data (share negligible
+    at 144 and 288 px; dehaze gain +1.00 vs +1.23 dB). Implications for
+    Phase 3: Ablation D should include top-2 (or straight-through / Gumbel)
+    Stage C routing; Ablation C should enable the smooth-max limb or the
+    decay recipe in-loop rather than raising the frame-potential weight;
+    the entropy gate needs a differentiable path (or removal) before it can
+    be claimed as a contribution. Tests 286 passed / 36 skipped.
