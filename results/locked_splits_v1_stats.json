@@ -1,0 +1,91 @@
+{
+  "options": {
+    "seed": 2027,
+    "validation_fraction": 0.1,
+    "stratify": true,
+    "dedupe_content": true,
+    "tasks": [
+      "sr2",
+      "sr3",
+      "sr4",
+      "denoise15",
+      "denoise25",
+      "denoise50",
+      "derain",
+      "desnow",
+      "dehaze",
+      "lowlight",
+      "jpeg"
+    ],
+    "image_dirs": [
+      "/content/datasets/DIV2K_train_HR",
+      "/content/datasets/Outdoor-Rain/train/target"
+    ],
+    "exclude_dirs": [
+      "/content/datasets/CBSD68",
+      "/content/datasets/SOTS",
+      "/content/datasets/Urban100",
+      "/content/datasets/Outdoor-Rain/test"
+    ]
+  },
+  "splits": {
+    "train": {
+      "images": 2237,
+      "rows": 24607,
+      "images_per_source": {
+        "/content/datasets/DIV2K_train_HR": 720,
+        "/content/datasets/Outdoor-Rain/train/target": 1517
+      },
+      "rows_per_task": {
+        "dehaze": 2237,
+        "denoise15": 2237,
+        "denoise25": 2237,
+        "denoise50": 2237,
+        "derain": 2237,
+        "desnow": 2237,
+        "jpeg": 2237,
+        "lowlight": 2237,
+        "sr2": 2237,
+        "sr3": 2237,
+        "sr4": 2237
+      },
+      "image_set_sha256": "6a3f2060c60e624e5aa67f9aabf42346f9b3273ec0d7f4cd8dd1c5bd66c639c3"
+    },
+    "validation": {
+      "images": 248,
+      "rows": 2728,
+      "images_per_source": {
+        "/content/datasets/DIV2K_train_HR": 80,
+        "/content/datasets/Outdoor-Rain/train/target": 168
+      },
+      "rows_per_task": {
+        "dehaze": 248,
+        "denoise15": 248,
+        "denoise25": 248,
+        "denoise50": 248,
+        "derain": 248,
+        "desnow": 248,
+        "jpeg": 248,
+        "lowlight": 248,
+        "sr2": 248,
+        "sr3": 248,
+        "sr4": 248
+      },
+      "image_set_sha256": "7c3557906104b850be8d9666b3c1bb4ceb634cd20d99a2d2ee3d9adddab25f98"
+    }
+  },
+  "duplicates_removed": {
+    "count": 12026,
+    "per_source": {
+      "/content/datasets/Outdoor-Rain/train/target/part_1": 5434,
+      "/content/datasets/Outdoor-Rain/train/target/part_2": 6592
+    },
+    "paths": "omitted (on Drive: roadmap_phase1/locked_splits_v1/stats.json)"
+  },
+  "excluded_test_images": {
+    "count": 0,
+    "paths": []
+  },
+  "train_validation_overlap": 0,
+  "drive_location": "MyDrive/SparseDict/phase7/roadmap_phase1/locked_splits_v1/{train,validation}.csv"
+}

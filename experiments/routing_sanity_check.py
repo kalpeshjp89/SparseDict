@@ -105,7 +105,7 @@ def run(args) -> dict[str, Any]:
         if step % args.log_every == 0 or step == total_steps - 1:
             log.append({
                 "step": step, "phase": "frozen" if frozen else "unfrozen", "task": task,
-                "loss": float(loss), "charbonnier": float(losses["charbonnier"]),
+                "loss": float(loss.detach()), "charbonnier": float(losses["charbonnier"]),
                 "coherence_loss": float(losses["coherence"]),
                 "mu": float(mutual_coherence_of(dictionary.detach())),
                 "expert_load": [round(float(v), 4) for v in details["expert_load"]],

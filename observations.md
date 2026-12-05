@@ -683,3 +683,48 @@ Keep this file updated as new observations arise.
     decay recipe in-loop rather than raising the frame-potential weight;
     the entropy gate needs a differentiable path (or removal) before it can
     be claimed as a contribution. Tests 286 passed / 36 skipped.
+
+60. **Phase 1 Colab results on T4: test-free locked splits, SOTS dehaze
+    diagnosis, T4 audit (2026-12-05, roadmap TODO 1.1/1.3/2.1/2.2).**
+    Run with `experiments/roadmap_phase1_colab.ipynb` at commit 32ba182;
+    reports on Drive under `phase7/roadmap_phase1/` and archived in
+    `results/locked_splits_v1_stats.json` and
+    `results/dehaze_diagnostic_run4_sots.json`.
+    (1) **Locked splits v1** (`--stratify --dedupe-content`, seed 2027,
+    val 0.1, 11 tasks, sources DIV2K_train_HR + Rain13K `train/target`, all
+    test sets excluded): train 2,237 images / 24,607 rows (DIV2K 720, rain
+    1,517), validation 248 / 2,728 (DIV2K 80, rain 168); image-set SHA-256
+    train `6a3f2060c60e624e...`, validation `7c3557906104b850...`; built
+    twice, identical; train/val overlap 0; no test image found in the
+    sources. **Rain13K `train/target` is 88% byte-identical duplicates**
+    (13,711 files -> 1,685 unique; Rain14000 stores one GT per rain
+    variant): the run-4 manifest's ~12k training images were mostly
+    repeated rain targets, so its effective set was roughly 2.5k unique
+    clean images plus the leaked CBSD68/SOTS clear images, and sampling was
+    weighted heavily toward rain scenes. The new splits remove both effects.
+    (2) **Dehaze on real SOTS pairs** (16 outdoor pairs, 256 px; input
+    15.96 dB): `best.pt` (e40) 18.81 dB / SSIM 0.900, `latest.pt` (e50)
+    18.30 / 0.895, `final_incoherent.pth` 18.34 / 0.896. The -0.47 dB
+    post-decay loss reported in obs #57 is **not caused by the decay**: the
+    pre-decay e50 checkpoint is already -0.51 dB below e40, and the decay
+    itself is +0.04 dB. The drop happened during epochs 41-50, together
+    with the entropy gate closing on hazy tokens (active fraction textured
+    0.52 -> 0.22, flat 0.38 -> 0.21; clear 0.68 -> 0.49). On real haze the
+    routing collapse is confirmed: 100% of hazy tokens go to the wavelet LL
+    bank, fused features are wavelet 99.9-99.99%, Fourier 0.001-0.06%,
+    spatial 0. Gain is larger at train-patch size (+3.70 dB at 144 px vs
+    +2.86 at 256 px for e40) but the Fourier share is ~0 at both sizes, so
+    the size dependence is not explained by the Fourier branch. The global
+    context stem does see haze (|v_global| 0.94 hazy vs 0.74 clear) but
+    FiLM gamma/beta spread is the same for hazy and clear (0.47 vs 0.46),
+    i.e. the conditioning is not turned into a haze-specific modulation.
+    Dark-channel transmission on SOTS hazy images is 0.47 mean (0.69 on the
+    clear images), and SOTS haze is depth-dependent, whereas training
+    synthesizes spatially uniform haze with t ~ U[0.65, 0.90]: a likely
+    train/test protocol gap for Ablation B (hypothesis, not yet measured).
+    (3) **T4 audit**: `tests/test_architecture_audit.py` 22 passed; full
+    suite 322 passed on T4. (4) **Routing sanity on real checkpoints**:
+    frozen mu drift 0.0 over 100 steps for both `best.pt` (mu 0.2192) and
+    `final_incoherent.pth` (mu 0.1985); unfrozen drift +3.9e-5 over 100
+    steps; utilization ~[0.05, 0.04, 0.64, 0.26]; decayed dictionary sits
+    0.055 above the frame-potential floor (e40: 0.000).
