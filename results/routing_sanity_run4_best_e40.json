@@ -1,0 +1,177 @@
+{
+  "config": {
+    "checkpoint": "phase7/stage_c_run4/best.pt (epoch 40)",
+    "output": "results/routing_sanity_run4_best_e40.json",
+    "device": "cpu",
+    "dim": 16,
+    "atoms_per_expert": 64,
+    "top_k": 8,
+    "global_context_dim": 16,
+    "active_experts": 1,
+    "patch": 48,
+    "frozen_steps": 100,
+    "unfrozen_steps": 50,
+    "lr": 0.0002,
+    "dictionary_lr_scale": 0.01,
+    "coherence_weight": 0.05,
+    "log_every": 25,
+    "seed": 2027
+  },
+  "frozen_phase": {
+    "steps": 100,
+    "mu_start": 0.2192341834306717,
+    "mu_end": 0.2192341834306717,
+    "mu_drift": 0.0
+  },
+  "unfrozen_phase": {
+    "steps": 50,
+    "mu_end": 0.21924278140068054,
+    "mu_drift": 8.597970008850098e-06
+  },
+  "nonfinite_steps": 0,
+  "expert_utilization": [
+    0.0498,
+    0.0358,
+    0.6481,
+    0.2662
+  ],
+  "collapsed": false,
+  "entropy_gate_active_fraction": {
+    "mean": 0.5531249990065893,
+    "min": 0.4088541567325592,
+    "max": 0.7352430820465088
+  },
+  "coherence_terms_end": {
+    "frame_potential": 61440.0,
+    "frame_potential_floor": 61440.0,
+    "frame_potential_excess": 0.0,
+    "hinge": 0.0034066149964928627,
+    "welch_bound": 0.1210898699241207,
+    "smooth_max": 0.24814662337303162,
+    "mu_per_bank": [
+      0.208643838763237,
+      0.20789781212806702,
+      0.21924278140068054,
+      0.20733967423439026
+    ],
+    "mu": 0.21924278140068054
+  },
+  "log": [
+    {
+      "step": 0,
+      "phase": "frozen",
+      "task": "sr2",
+      "loss": 3072.046630859375,
+      "charbonnier": 0.0331953763961792,
+      "coherence_loss": 61440.03515625,
+      "mu": 0.2192341834306717,
+      "expert_load": [
+        0.1198,
+        0.0399,
+        0.3681,
+        0.4722
+      ],
+      "entropy_active_fraction": 0.5711805820465088
+    },
+    {
+      "step": 25,
+      "phase": "frozen",
+      "task": "denoise25",
+      "loss": 3072.097900390625,
+      "charbonnier": 0.06906680017709732,
+      "coherence_loss": 61440.03515625,
+      "mu": 0.2192341834306717,
+      "expert_load": [
+        0.0352,
+        0.0395,
+        0.6745,
+        0.2509
+      ],
+      "entropy_active_fraction": 0.5529513955116272
+    },
+    {
+      "step": 50,
+      "phase": "frozen",
+      "task": "derain",
+      "loss": 3072.076416015625,
+      "charbonnier": 0.04931538924574852,
+      "coherence_loss": 61440.03515625,
+      "mu": 0.2192341834306717,
+      "expert_load": [
+        0.0317,
+        0.0269,
+        0.7044,
+        0.237
+      ],
+      "entropy_active_fraction": 0.5316840410232544
+    },
+    {
+      "step": 75,
+      "phase": "frozen",
+      "task": "dehaze",
+      "loss": 3072.138671875,
+      "charbonnier": 0.10885781794786453,
+      "coherence_loss": 61440.03515625,
+      "mu": 0.2192341834306717,
+      "expert_load": [
+        0.0369,
+        0.0178,
+        0.7135,
+        0.2318
+      ],
+      "entropy_active_fraction": 0.4895833432674408
+    },
+    {
+      "step": 100,
+      "phase": "unfrozen",
+      "task": "lowlight",
+      "loss": 3072.1123046875,
+      "charbonnier": 0.08546996116638184,
+      "coherence_loss": 61440.03515625,
+      "mu": 0.21923412382602692,
+      "expert_load": [
+        0.0347,
+        0.0551,
+        0.6745,
+        0.2357
+      ],
+      "entropy_active_fraction": 0.7005208134651184
+    },
+    {
+      "step": 125,
+      "phase": "unfrozen",
+      "task": "jpeg",
+      "loss": 3072.075439453125,
+      "charbonnier": 0.04695853963494301,
+      "coherence_loss": 61440.03515625,
+      "mu": 0.21923828125,
+      "expert_load": [
+        0.0378,
+        0.0369,
+        0.7057,
+        0.2196
+      ],
+      "entropy_active_fraction": 0.5360243320465088
+    },
+    {
+      "step": 149,
+      "phase": "unfrozen",
+      "task": "jpeg",
+      "loss": 3072.0791015625,
+      "charbonnier": 0.049543771892786026,
+      "coherence_loss": 61440.03515625,
+      "mu": 0.21924278140068054,
+      "expert_load": [
+        0.033,
+        0.0252,
+        0.7135,
+        0.2283
+      ],
+      "entropy_active_fraction": 0.5008680820465088
+    }
+  ],
+  "checks": {
+    "frozen_mu_drift_is_zero": true,
+    "all_steps_finite": true
+  }
+}
