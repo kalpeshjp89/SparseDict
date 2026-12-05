@@ -15,7 +15,14 @@ Protocol (all images are float RGB in [0, 1]):
 - ``desnow``: sparse flakes (rand > 0.995) dilated 3x3, blended at 0.75.
 - ``dehaze``: atmospheric scattering ``I = J t + A (1 - t)`` with a global
   transmission ``t ~ U[0.65, 0.90]`` and per-channel airlight
-  ``A ~ U[0.8, 1.0]`` (homogeneous haze, no depth map).
+  ``A ~ U[0.8, 1.0]`` (homogeneous haze, no depth map). This is the default
+  (``haze_model="uniform"``) and the fixed evaluation protocol.
+  ``haze_model="depth"`` instead uses a synthetic depth map ``d(x)`` in
+  [0.1, 1] (far at the top, plus low-frequency variation) and
+  ``t(x) = exp(-beta d(x))`` with ``beta ~ U[0.6, 2.0]``, giving
+  spatially varying, heavier haze closer to SOTS (mean dark-channel
+  transmission 0.47 on SOTS outdoor, obs #60). ``"mixed"`` picks one of the
+  two per sample with probability 1/2. Training-only option (roadmap 3.2).
 - ``lowlight``: gamma ``~ U[1.8, 2.6]`` darkening plus N(0, 0.01^2) noise.
 - ``jpeg``: 8-bit quantization then PIL JPEG at quality 30.
 """
@@ -55,14 +62,53 @@ DEGRADATION_PARAMETERS = {
         "model": "I = J*t + A*(1-t)",
         "transmission_range": [0.65, 0.90],
         "airlight_range_per_channel": [0.8, 1.0],
+        # Training-only alternative (haze_model="depth"/"mixed"); evaluation
+        # always uses the homogeneous model above.
+        "training_option_depth": {
+            "model": "I = J*t(x) + A*(1-t(x)), t(x) = exp(-beta*d(x))",
+            "beta_range": [0.6, 2.0],
+            "depth_range": [0.1, 1.0],
+            "depth_map": "vertical ramp (far at top) + 4x4 bicubic low-frequency field",
+            "airlight_range_per_channel": [0.8, 1.0],
+        },
     },
     "lowlight": {"gamma_range": [1.8, 2.6], "noise_std": 0.01},
     "jpeg": {"quality": 30, "codec": "PIL"},
 }
 
 
-def synthesize(clean: torch.Tensor, task: str, generator: torch.Generator) -> torch.Tensor:
+HAZE_MODELS = ("uniform", "depth", "mixed")
+
+
+def _synthetic_depth(height: int, width: int, generator: torch.Generator) -> torch.Tensor:
+    """Smooth pseudo-depth in [0.1, 1]: far (1) at the top, near at the bottom."""
+    ramp_weight = 0.4 + 0.5 * torch.rand((), generator=generator)
+    ramp = torch.linspace(1.0, 0.0, height).view(height, 1).expand(height, width)
+    field = torch.rand((1, 1, 4, 4), generator=generator)
+    field = F.interpolate(field, size=(height, width), mode="bicubic", align_corners=True)[0, 0]
+    depth = ramp_weight * ramp + (1 - ramp_weight) * field
+    depth = (depth - depth.min()) / (depth.max() - depth.min()).clamp_min(1e-6)
+    return 0.1 + 0.9 * depth
+
+
+def _depth_haze(clean: torch.Tensor, generator: torch.Generator) -> torch.Tensor:
+    height, width = clean.shape[-2:]
+    atmosphere = 0.8 + 0.2 * torch.rand((3, 1, 1), generator=generator)
+    beta = 0.6 + 1.4 * torch.rand((), generator=generator)
+    transmission = torch.exp(-beta * _synthetic_depth(height, width, generator)).unsqueeze(0)
+    return (clean * transmission + atmosphere * (1 - transmission)).clamp(0, 1)
+
+
+def synthesize(
+    clean: torch.Tensor,
+    task: str,
+    generator: torch.Generator,
+    haze_model: str = "uniform",
+) -> torch.Tensor:
     """Return the degraded input for ``clean`` (3, H, W) under ``task``.
+
+    ``haze_model`` only affects ``dehaze``; the default reproduces the
+    historical protocol bit for bit.
 
     For SR tasks the output is (3, H // s, W // s); otherwise it matches
     ``clean``'s shape. Random draws come only from ``generator``.
@@ -91,6 +137,11 @@ def synthesize(clean: torch.Tensor, task: str, generator: torch.Generator) -> to
         flakes = (torch.rand((1, height, width), generator=generator) > 0.995).to(clean.dtype)
         flakes = F.max_pool2d(flakes.unsqueeze(0), kernel_size=3, stride=1, padding=1)
         return clean * (1 - 0.75 * flakes[0]) + 0.75 * flakes[0]
+    if haze_model not in HAZE_MODELS:
+        raise ValueError(f"haze_model must be one of {HAZE_MODELS}; got {haze_model!r}")
+    if task == "dehaze" and haze_model != "uniform":
+        if haze_model == "depth" or bool(torch.rand((), generator=generator) < 0.5):
+            return _depth_haze(clean, generator)
     if task == "dehaze":
         atmosphere = 0.8 + 0.2 * torch.rand((3, 1, 1), generator=generator)
         transmission = 0.65 + 0.25 * torch.rand((), generator=generator)

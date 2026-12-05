@@ -32,6 +32,14 @@ class EntropyGate(nn.Module):
     replaced by a learned linear ``W_skip`` bypass. The selected budget is
     adaptive: ``k_i`` scales linearly in ``H_i`` from ``k_min`` to
     ``k_max``, using the maximal uniform entropy ``log(V)`` as reference.
+
+    The hard threshold has zero gradient, so ``vocab_proj`` never learns
+    (obs #59). Setting ``ste_temperature > 0`` (a training-time switch, not a
+    parameter: the state dict and the forward values are unchanged) adds a
+    straight-through estimator: the forward pass still uses the hard 0/1
+    gate, while the backward pass uses the gradient of
+    ``sigmoid((H_i - tau_H) / (ste_temperature * std(H)))``, so the reconstruction loss
+    can teach the projection which tokens deserve the top-k path.
     """
 
     def __init__(
@@ -68,6 +76,7 @@ class EntropyGate(nn.Module):
         self.k_max = int(k_max)
         self.momentum = float(momentum)
         self.max_entropy = math.log(int(vocab_size))
+        self.ste_temperature = 0.0
 
         self.vocab_proj = nn.Linear(self.channels, self.vocab_size, bias=False)
         self.skip_proj = nn.Linear(self.channels, self.channels, bias=False)
@@ -138,11 +147,19 @@ class EntropyGate(nn.Module):
             else:
                 gate = torch.zeros_like(entropy, dtype=features.dtype)
 
+        mix = gate
+        if self.training and self.ste_temperature > 0 and threshold is not None:
+            # Temperature in units of the batch entropy spread: entropies sit
+            # near log(V) with a tiny spread, so a fixed scale would be flat.
+            spread = entropy.detach().std(unbiased=False).clamp_min(1e-6)
+            soft = torch.sigmoid((entropy - threshold.detach()) / (self.ste_temperature * spread))
+            mix = gate + (soft - soft.detach()).to(features.dtype)
+
         normalized = entropy.clamp(max=self.max_entropy) / self.max_entropy
         k = self.k_min + (self.k_max - self.k_min) * normalized
         k = k.round().clamp(min=self.k_min, max=self.k_max).to(torch.long)
 
-        output = gate.unsqueeze(-1) * features + (
-            1.0 - gate
+        output = mix.unsqueeze(-1) * features + (
+            1.0 - mix
         ).unsqueeze(-1) * self.skip_proj(features)
         return EntropyGateResult(output, gate, k, entropy, threshold)

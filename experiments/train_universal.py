@@ -23,6 +23,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from data.degradations import HAZE_MODELS
 from data.universal_loader import TASK_SCALES, UniversalRestorationDataset
 from models.losses import MutualCoherenceLoss
 from models.moe_topk_restorer import MasterMoETopKRestorer, mutual_coherence_of
@@ -200,6 +201,28 @@ def _metrics(prediction: torch.Tensor, target: torch.Tensor) -> dict[str, float]
         "ssim": float(_ssim(prediction, target).item()),
         "l1": float(F.l1_loss(prediction, target).item()),
     }
+
+
+# Roadmap Phase 3 training-side switches. The defaults reproduce the
+# historical (run 4) behaviour exactly; only non-default values are written to
+# training_config, so pre-existing checkpoints keep resuming without a
+# config mismatch.
+TRAINING_FIX_DEFAULTS: dict[str, Any] = {
+    "fine_tune_active_experts": 1,
+    "entropy_gate_ste_temperature": 0.0,
+    "haze_model": "uniform",
+    "coherence_smooth_max_weight": 0.0,
+    "coherence_smooth_max_temperature": 0.005,
+}
+
+
+def _training_fix_config(args: argparse.Namespace) -> dict[str, Any]:
+    return {key: getattr(args, key) for key in TRAINING_FIX_DEFAULTS}
+
+
+def _inference_config(args: argparse.Namespace) -> dict[str, Any]:
+    """Settings an evaluator must apply to reproduce validation behaviour."""
+    return {"active_experts": int(args.fine_tune_active_experts)}
 
 
 def _model_config(args: argparse.Namespace) -> dict[str, int | float]:
@@ -472,6 +495,11 @@ def _training_config(args: argparse.Namespace) -> dict[str, Any]:
         "log_every_steps": args.log_every_steps,
         "seed": args.seed,
         "model_config": _model_config(args),
+        **{
+            key: value
+            for key, value in _training_fix_config(args).items()
+            if value != TRAINING_FIX_DEFAULTS[key]
+        },
     }
 
 
@@ -548,6 +576,7 @@ def _save_checkpoint(
             "model_state_dict": model.state_dict(),
             "optimizer_state_dict": optimizer.state_dict(),
             "model_config": _model_config(args),
+            "inference_config": _inference_config(args),
             "training_config": training_config,
             "phase": args.phase,
             "epoch": epoch,
@@ -587,9 +616,10 @@ def _validation(
     device: torch.device,
     max_samples_per_task: int,
     seed: int,
+    active_experts: int = 1,
 ) -> dict[str, Any]:
     model.eval()
-    model.dual_domain.spatial_router.active_experts = 1
+    model.dual_domain.spatial_router.active_experts = active_experts
     dataset.set_epoch(0)
     selected: dict[str, list[int]] = defaultdict(list)
     for index, (_, task, _) in enumerate(dataset.rows):
@@ -940,6 +970,29 @@ def main(argv: list[str] | None = None) -> int:
         default=True,
     )
     parser.add_argument("--entropy-kappa", type=float, default=0.1)
+    fixes = parser.add_argument_group(
+        "roadmap Phase 3 training fixes (defaults = run-4 behaviour)"
+    )
+    fixes.add_argument(
+        "--fine-tune-active-experts", type=int, choices=(1, 2), default=1,
+        help="experts per token after warm-up and in fine_tune; 1 leaves the router "
+        "without gradient (obs #59), 2 keeps it learning; validation and the saved "
+        "inference_config use the same value",
+    )
+    fixes.add_argument(
+        "--entropy-gate-ste-temperature", type=float, default=0.0,
+        help="> 0 gives the entropy gate a straight-through gradient (temperature in "
+        "units of the batch entropy spread); forward values are unchanged",
+    )
+    fixes.add_argument(
+        "--haze-model", choices=HAZE_MODELS, default="uniform",
+        help="training haze synthesis for dehaze rows; validation keeps the uniform protocol",
+    )
+    fixes.add_argument(
+        "--coherence-smooth-max-weight", type=float, default=0.0,
+        help="weight of an in-loop smooth-max (logsumexp) mutual-coherence term on the dictionary",
+    )
+    fixes.add_argument("--coherence-smooth-max-temperature", type=float, default=0.005)
     parser.add_argument("--checkpoint-every-steps", type=int, default=100)
     parser.add_argument("--log-every-steps", type=int, default=10)
     parser.add_argument("--num-workers", type=int, default=0)
@@ -973,6 +1026,10 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("collapsed expert threshold must be in (0, 1]")
     if not 0 < args.entropy_kappa:
         parser.error("entropy kappa must be positive")
+    if args.entropy_gate_ste_temperature < 0 or args.coherence_smooth_max_weight < 0:
+        parser.error("STE temperature and smooth-max weight must be non-negative")
+    if args.coherence_smooth_max_temperature <= 0:
+        parser.error("smooth-max temperature must be positive")
     if not math.isfinite(args.coherence_target) or args.coherence_target <= 0:
         parser.error("coherence target must be finite and positive")
     device = torch.device(args.device)
@@ -980,7 +1037,10 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("CUDA was requested but is unavailable")
 
     train_dataset = UniversalRestorationDataset(
-        args.train_manifest, patch_size=args.patch_size, seed=args.seed
+        args.train_manifest,
+        patch_size=args.patch_size,
+        seed=args.seed,
+        haze_model=args.haze_model,
     )
     validation_dataset = UniversalRestorationDataset(
         args.validation_manifest, patch_size=args.patch_size, seed=args.seed + 1
@@ -1003,6 +1063,17 @@ def main(argv: list[str] | None = None) -> int:
         entropy_kappa=args.entropy_kappa,
         global_context_dim=args.global_context_dim,
     ).to(device)
+    model.entropy_gate.ste_temperature = float(args.entropy_gate_ste_temperature)
+    smooth_max_loss = (
+        MutualCoherenceLoss(
+            lambda_fp=0.0,
+            lambda_hinge=0.0,
+            lambda_max=1.0,
+            max_temperature=args.coherence_smooth_max_temperature,
+        )
+        if args.coherence_smooth_max_weight > 0
+        else None
+    )
     args.output_dir.mkdir(parents=True, exist_ok=True)
     latest_path = args.output_dir / "latest.pt"
     training_config = _training_config(args)
@@ -1169,7 +1240,7 @@ def main(argv: list[str] | None = None) -> int:
                 active_experts = (
                     2
                     if args.phase == "warmup" and epoch < args.warmup_epochs
-                    else 1
+                    else args.fine_tune_active_experts
                 )
                 model.dual_domain.spatial_router.active_experts = active_experts
                 model.dual_domain.spatial_router.noise_std = (
@@ -1228,6 +1299,9 @@ def main(argv: list[str] | None = None) -> int:
                     + weighted_load_balance
                     + effective_coherence_weight * losses["coherence"]
                 )
+                if smooth_max_loss is not None and model.dual_domain.dictionary.requires_grad:
+                    smooth_max = smooth_max_loss(model.dual_domain.dictionary).sum()
+                    total_loss = total_loss + args.coherence_smooth_max_weight * smooth_max
                 if not bool(torch.isfinite(total_loss)):
                     raise FloatingPointError(
                         f"non-finite loss at epoch={epoch + 1}, "
@@ -1350,6 +1424,7 @@ def main(argv: list[str] | None = None) -> int:
                 device,
                 args.validation_samples_per_task,
                 args.seed,
+                args.fine_tune_active_experts,
             )
             # Strategy S2: periodic coherence squeeze at epoch boundaries.
             squeeze_record: dict[str, float | int] | None = None
@@ -1383,7 +1458,7 @@ def main(argv: list[str] | None = None) -> int:
                 "active_experts": (
                     2
                     if args.phase == "warmup" and epoch < args.warmup_epochs
-                    else 1
+                    else args.fine_tune_active_experts
                 ),
                 "training_by_task": train_summary,
                 "charbonnier_baselines": charbonnier_baselines,
