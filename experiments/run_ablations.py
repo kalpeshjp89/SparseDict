@@ -24,6 +24,8 @@ training-side change exposed by `experiments/train_universal.py`:
                         (mu 0.1985) and keep it frozen, so the network adapts
                         to the incoherent dictionary (ablation C, option b).
 - ``combined``          top2 + gate_ste + depth_haze + decayed_frozen.
+- ``frozen_top2``       top2 + decayed_frozen only: the Phase 4 candidate
+                        without the two fixes that hurt alone (obs #62).
 
 The run is resumable: a finished variant (``trainer_status.json`` completed
 and ``benchmark.json`` present) is skipped, and an interrupted one resumes
@@ -90,6 +92,7 @@ VARIANTS: dict[str, tuple[list[str], bool]] = {
     ),
     "decayed_frozen": (FROZEN, True),
     "combined": (TOP2 + GATE_STE + DEPTH_HAZE + FROZEN, True),
+    "frozen_top2": (TOP2 + FROZEN, True),
 }
 
 EVAL_DATASETS = ["sots_outdoor", "rain100l", "rain100h", "cbsd68", "urban100"]
