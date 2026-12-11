@@ -311,7 +311,7 @@ def main(argv=None) -> int:
     for checkpoint in args.checkpoints:
         model, report = load_model(checkpoint, device)
         model.eval()
-        model.dual_domain.spatial_router.active_experts = 1
+        model.dual_domain.spatial_router.active_experts = report["active_experts"]
         result = diagnose_checkpoint(model, hazy, clear, device, args.train_patch)
         result["model_config"] = report["model_config"]
         per_checkpoint[checkpoint.name if checkpoint.name not in per_checkpoint else str(checkpoint)] = result
