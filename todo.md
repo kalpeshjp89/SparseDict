@@ -228,15 +228,15 @@ Roadmap Phase 3: Fast Small-Budget Ablations (Pick Winners Before Full Epochs)
   - Why: Global context and frequency branches handle broad/illumination shifts while spatial banks focus on structural/texture primitives; large per-bank atom counts can increase coherence crowding and compute.
   - Agent instructions: Add a clean CLI/config sweep in a runner script testing bank atom counts per expert, e.g., M_e in {128, 256, 512} vs. baseline 1024 (with `global_context_dim=64` enabled). Compare per-task PSNR/SSIM, mu(D), parameter count, and forward/backward step time.
   - Verification: sweep rows in ablation_summary; recommendation documented.
-- [ ] TODO 3.2 - Ablation B: Dehazing & Multi-Task Loss / Context Conditioning (2026-12-05: `--haze-model mixed` depth-dependent training haze implemented + tested; variant `depth_haze` in `experiments/run_ablations.py`; T4 run pending; obs #61)
+- [x] TODO 3.2 - Ablation B: Dehazing & Multi-Task Loss / Context Conditioning (2026-12-11: `depth_haze` run on T4 - hurts real SOTS dehaze by 1.29 dB, rejected; real hazy pairs needed instead; obs #61, #62)
   - Why: Dehazing underperformed other tasks in prior runs.
   - Agent instructions: On the small ablation budget, compare: (a) baseline Charbonnier + GDL loss vs. adding a dehaze-friendly loss term (such as frequency/FFT or color/luminance consistency or task sampling balance for dehaze/low-light); (b) current GlobalContextStem conditioning vs. stronger global scene conditioning (e.g., feeding global pooling/stats into both feature modulation and router/head). Pick the variant that improves dehazing without hurting SR or denoising.
   - Verification: dehaze PSNR/SSIM delta vs. baseline with SR/denoise regressions bounded; winner recorded.
-- [ ] TODO 3.3 - Ablation C: Coherence Curriculum vs. Post-Hoc Decay (2026-12-05: variants `smooth_max` (in-loop) and `decayed_frozen` (decay, then adapt with the dictionary frozen) ready; T4 run pending; obs #61)
+- [x] TODO 3.3 - Ablation C: Coherence Curriculum vs. Post-Hoc Decay (2026-12-11: both meet mu < 0.20; `decayed_frozen` best overall (+0.04 dB mean, +1.46 dB SOTS), `smooth_max` +0.02 / +0.54; obs #61, #62)
   - Why: Post-hoc coherence decay after epoch 50 lowered mu(D) to 0.1985 but slightly reduced average PSNR (-0.045 dB) and dehaze (-0.77 dB).
   - Agent instructions: Compare on the small ablation run: (a) extended dictionary freeze + low-LR unfreeze with coherence regularization; (b) post-hoc coherence decay followed by a short fine-tuning/adaptation tail (e.g., 2-3 low-LR epochs) vs. no post-hoc decay. Record both mu(D) and per-task PSNR/SSIM to pick the best trade-off between coherence and restoration accuracy.
   - Verification: coherence/accuracy trade-off table; winning rule documented for Phase 4.
-- [ ] TODO 3.4 - Ablation D: Architecture & Routing Simplification Check (2026-12-05: architecture frozen by the senior, so D tests training fixes: `top2` routing and `gate_ste` gate gradient, plus `combined`; T4 run pending; obs #61)
+- [x] TODO 3.4 - Ablation D: Architecture & Routing Simplification Check (2026-12-11: `top2` balances all four banks but -0.29 dB alone; `gate_ste` -0.06, rejected; `combined` -0.05 mean / +0.38 SOTS with all banks active; decayed_frozen + top2 alone still to test; obs #61, #62)
   - Why: Ensure every module earns its complexity and no redundant sub-layer slows training or hurts generalization.
   - Agent instructions: Run quick small-budget checks toggling individual modules (e.g., entropy gate on/off, `global_context_dim=0` vs. 64, or top-1 vs. soft/top-2 warmup schedule) and log exact deltas in `results/ablation_summary.csv`.
   - Verification: per-toggle deltas recorded; modules that do not earn their cost are flagged.

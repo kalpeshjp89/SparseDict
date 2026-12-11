@@ -762,3 +762,42 @@ Keep this file updated as new observations arise.
     per expert) is deferred: changing M_e needs new Stage A/B dictionaries,
     which were not part of the handover. Colab driver:
     `experiments/roadmap_phase3_colab.ipynb`.
+
+62. **Phase 3 ablation results: decayed + frozen dictionary is the only
+    clear win; top-2 restores routing at no net cost when combined
+    (2026-12-11, roadmap TODO 3.2-3.4).** Colab T4, notebook
+    `experiments/roadmap_phase3_colab.ipynb` at 43136b7; split hashes
+    rebuilt identical; 78 Phase 3 tests passed on T4. Seven variants,
+    3 x 1000 steps each (~13 min train), final checkpoint scored on
+    50 images per set at 256 px (`results/phase3_ablation_summary.csv`).
+    Benchmark mean PSNR (7 tasks x 5 sets) / SOTS-outdoor dehaze PSNR /
+    mu: baseline 24.465 / 20.21 / 0.2197; top2 24.173 (-0.29) / 18.35
+    (-1.86) / 0.2198; gate_ste 24.403 (-0.06) / 19.57 (-0.64) / 0.2197;
+    depth_haze 24.275 (-0.19) / 18.92 (-1.29) / 0.2196; smooth_max 24.488
+    (+0.02) / 20.75 (+0.54) / 0.1927; decayed_frozen 24.502 (+0.04) /
+    21.67 (+1.46) / 0.1985; combined (top2 + STE + mixed haze + decayed
+    frozen) 24.413 (-0.05) / 20.59 (+0.38) / 0.1985. Only smooth_max,
+    decayed_frozen and combined pass the trainer acceptance (mu < 0.20,
+    every task monotone). Full-resolution SOTS diagnostic (16 real pairs,
+    `results/phase3_ablation_dehaze_diagnostic.json`; input 15.96 dB):
+    baseline 20.75, top2 18.61, gate_ste 20.43, depth_haze 19.61,
+    smooth_max 21.27, decayed_frozen 22.73, combined 21.87. Routing: every
+    top-1 variant still sends >99.97% of hazy tokens to the wavelet LL
+    bank (spatial and Fourier banks unused); top2 and combined spread
+    hazy tokens over all four banks (combined: D1 0.24, D2 0.06, LL 0.27,
+    Fourier 0.43; branch share spatial 0.43 / wavelet 0.51 / Fourier
+    0.06), so the multi-bank design is only exercised with top-2. Gate
+    STE lowers the active fraction on hazy tokens (0.29 -> 0.07) and does
+    not help. Depth haze hurts real SOTS: the synthetic depth model does
+    not match real haze; real-pair training data is the likely fix
+    (training uses only clean images + synthetic degradations: DIV2K 720
+    + Rain13K targets 1,517; Rain100H stays ~13.5 dB for every variant).
+    All variants peak in validation at epoch 2 and drop at epoch 3
+    (e.g. baseline best 27.37 vs final 27.03), so the constant learning
+    rate is too high at the end; the benchmark scores the final
+    checkpoint. Caveats: one seed, 50 images, 3 short epochs; deltas
+    below ~0.1 dB mean PSNR are within noise. Phase 4 candidate: start
+    from the decayed dictionary, keep it frozen (mu 0.1985 by
+    construction), top-2 routing, uniform haze, no gate STE, learning-rate
+    decay, keep the best checkpoint; decayed_frozen + top2 alone (without
+    STE and depth haze) was not run and should be checked first.
