@@ -801,3 +801,50 @@ Keep this file updated as new observations arise.
     construction), top-2 routing, uniform haze, no gate STE, learning-rate
     decay, keep the best checkpoint; decayed_frozen + top2 alone (without
     STE and depth haze) was not run and should be checked first.
+
+63. **Phase 4 set-up: the main run fixes how the model is trained, and a
+    pilot gate guards it (2026-12-13, roadmap TODO 4.1).** User decisions:
+    fine-tune from `final_incoherent.pth` (so CBSD68 and SOTS stay optimistic,
+    obs #58; the paper must say so or add other test sets), add real pairs,
+    free Colab T4. Training changes, each from a measured problem:
+    (1) run 4 trained with batch size 1 (`train_universal.py` DataLoader
+    batch_size=1, one 144 px crop per step); `experiments/train_phase4.py`
+    uses single-task micro-batches (one scale per batch) and gradient
+    accumulation, so each optimizer step mixes tasks; (2) constant learning
+    rate -> warmup then cosine to 1e-6 computed from the step (Phase 3:
+    validation fell after epoch 2 in every variant), AdamW wd 1e-4 without
+    decay on 1-D parameters; (3) EMA weights 0.999 (BasicSR-style ramp) used
+    for validation and the exported checkpoints; (4) dihedral flips/rotations
+    applied identically to input and target (the loader had none); (5) real
+    pairs: all 13,711 Rain13K input/target pairs (the locked synthetic split
+    keeps only 1,685 unique targets, so the 12k distinct rainy inputs were
+    never used) and RESIDE-6K's 6,000 hazy/clear training pairs, drawn with
+    p=0.7 for derain/dehaze micro-batches; `scripts/make_phase4_pairs.py`
+    drops any pair whose clean or degraded image matches a benchmark image
+    (exact SHA-256, and 32x32 thumbnail correlation > 0.98 for resized
+    copies) and splits train/validation by clean-image group; (6) dictionary
+    frozen (mu 0.1985 by construction); gate STE and depth haze left out
+    (obs #62). Safety: a resume that cannot load exits non-zero and never
+    restarts (the obs #51/#55 log-wipe hazard), changed run settings are
+    refused, EMA validation more than 0.3 dB under the start checkpoint
+    after 10% of the steps aborts, `--stop-after-minutes` pauses cleanly
+    before a free session ends, and a resumed run is bit-identical to an
+    uninterrupted one (test). Colab driver
+    `experiments/roadmap_phase4_colab.ipynb`: probe (largest batch under
+    12 GiB, accum to an effective batch of ~16) -> pilot of 1 vs 2 experts
+    (~25 min each) scored on the Phase 3 protocol -> gate
+    (`experiments/phase4_compare.py`: mean above `decayed_frozen`, Rain100L,
+    Rain100H and SOTS above the Phase 3 baseline, no cell more than 0.15 dB
+    below it); if neither arm passes the notebook stops before the main run
+    -> main run (~8 GPU-hours, steps fixed from the pilot speed) -> final
+    benchmark of Phase 4 vs run-4 `best.pt` vs Phase 3 baseline on full test
+    sets (full resolution if it fits on the T4, otherwise 512 px for all)
+    with a per-cell win/loss table. Research basis: PromptIR/AdaIR all-in-one
+    training (Adam 2e-4, L1-type loss, batch 32, 120-200 epochs) and
+    Restormer-style cosine schedules with flips/rotations. Capacity note:
+    the model has 515k parameters (262k in the dictionary) against ~36M for
+    PromptIR, so the paper should present it as a lightweight model. Tests:
+    `tests/test_phase4_training.py` 11 passed; full suite 305 passed /
+    36 skipped before the gate helper was added; a CPU smoke run on run-4
+    `best.pt` (batch 2, accum 2, top-2, real pairs) raised EMA validation
+    34.11 -> 34.36 dB in 2 steps on toy images.
