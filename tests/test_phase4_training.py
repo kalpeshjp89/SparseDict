@@ -188,6 +188,34 @@ def test_probe_reports_each_batch_size(tmp_path: Path) -> None:
 
 # --- real-pair builder ----------------------------------------------------
 
+def test_token_chunking_gives_the_same_outputs_and_gradients() -> None:
+    import copy
+    torch.manual_seed(0)
+    plain = MasterMoETopKRestorer(**TINY)
+    plain.dual_domain.spatial_router.noise_std = 0.0
+    plain.train()
+    chunked = copy.deepcopy(plain)
+    p4.enable_token_chunking(chunked, 256)  # 16x16 image, batch 2 -> several chunks
+    image, target = torch.rand(2, 3, 32, 32), torch.rand(2, 3, 32, 32)
+    for experts in (1, 2):
+        grads = []
+        for net in (plain, chunked):
+            net.dual_domain.spatial_router.active_experts = experts
+            net.zero_grad(set_to_none=True)
+            prediction, losses, _ = net(image, reference=target, scale_factor=1, return_details=True)
+            (losses["charbonnier"] + 0.1 * losses["gradient_difference"] + losses["load_balance"]).backward()
+            grads.append((prediction.detach(),
+                          [q.grad.clone() for q in net.parameters() if q.grad is not None]))
+        (p0, g0), (p1, g1) = grads
+        assert torch.allclose(p0, p1, atol=1e-6)
+        assert len(g0) == len(g1) and all(torch.allclose(a, b, atol=1e-6) for a, b in zip(g0, g1))
+    with torch.no_grad():
+        assert torch.allclose(plain(image)[0], chunked(image)[0], atol=1e-6)
+    assert set(plain.state_dict()) == set(chunked.state_dict())
+    p4.enable_token_chunking(chunked, 0)
+    assert "_mixture" not in chunked.dual_domain.__dict__
+
+
 def test_pair_builder_matches_drops_test_copies_and_splits_by_clean_group(tmp_path: Path) -> None:
     from scripts.make_phase4_pairs import main
 

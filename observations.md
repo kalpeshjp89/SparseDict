@@ -848,3 +848,21 @@ Keep this file updated as new observations arise.
     36 skipped before the gate helper was added; a CPU smoke run on run-4
     `best.pt` (batch 2, accum 2, top-2, real pairs) raised EMA validation
     34.11 -> 34.36 dB in 2 steps on toy images.
+
+## 64. Phase 4 probe ran out of memory at every batch size (2026-12-22)
+
+- **What happened:** on the T4, the first probe went out of memory at every setting (batch 2/4/8/12, with 1 or 2 experts), even batch 2 with 1 expert.
+- **Cause:** the dictionary attention builds dense score tensors (tokens × 1,024–2,048 atoms), several times over.
+  - On CPU, one 144×144 patch needs about 7 GiB for forward + backward. That is why run 4 could only train with batch 1.
+- **Fix:** `train_phase4.py --token-chunk 4096` (on by default) runs the per-token mixture in token chunks and recomputes each chunk in the backward pass (activation checkpointing).
+  - The maths is the same: outputs are identical, gradients differ by at most about 1e-11, and there is a new test for this.
+  - The weights and architecture are unchanged.
+- **Memory after the fix (CPU):**
+
+  | Setting | Memory |
+  |---|---|
+  | batch 8, 2 experts | about 2.6 GiB |
+  | batch 1 (before: about 7 GiB) | 2.1 GiB |
+
+  This is no slower than before.
+- The probe now also frees memory after an out-of-memory error and tries batch sizes 1–16.
