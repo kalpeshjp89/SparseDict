@@ -11,7 +11,7 @@ import torch.nn.functional as F
 from PIL import Image
 from torch.utils.data import Dataset
 
-from data.degradations import TASK_SCALES, synthesize
+from data.degradations import HAZE_MODELS, TASK_SCALES, synthesize
 from data.micro_loader import SUPPORTED_EXTENSIONS  # noqa: F401  (re-exported)
 
 __all__ = ["TASK_SCALES", "RestorationSample", "UniversalRestorationDataset"]
@@ -32,7 +32,11 @@ class UniversalRestorationDataset(Dataset[RestorationSample]):
         manifest: str | Path,
         patch_size: int = 128,
         seed: int = 0,
+        haze_model: str = "uniform",
     ) -> None:
+        if haze_model not in HAZE_MODELS:
+            raise ValueError(f"haze_model must be one of {HAZE_MODELS}; got {haze_model!r}")
+        self.haze_model = haze_model
         self.manifest = Path(manifest)
         self.patch_size = int(patch_size)
         self.seed = int(seed)
@@ -167,7 +171,7 @@ class UniversalRestorationDataset(Dataset[RestorationSample]):
                 ]
         else:
             # Shared with experiments/eval_benchmarks.py so train/eval match.
-            low_quality = synthesize(clean, task, generator)
+            low_quality = synthesize(clean, task, generator, self.haze_model)
 
         return RestorationSample(low_quality, clean, task, scale)
 

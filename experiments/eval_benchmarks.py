@@ -147,8 +147,13 @@ def load_model(
     }
     if (problems["missing_keys"] or problems["unexpected_keys"]) and not allow_missing_keys:
         raise RuntimeError(f"checkpoint does not match the model: {problems}")
+    # Checkpoints trained with top-2 Stage C routing record it here; older
+    # checkpoints have no inference_config and keep top-1 routing.
+    inference = dict(ckpt.get("inference_config") or {})
+    active_experts = int(inference.get("active_experts", 1))
+    model.dual_domain.spatial_router.active_experts = active_experts
     model.eval()
-    return model, {"model_config": config, **problems}
+    return model, {"model_config": config, "active_experts": active_experts, **problems}
 
 
 # ---------------------------------------------------------------------------
