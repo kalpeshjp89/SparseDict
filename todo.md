@@ -243,7 +243,7 @@ Roadmap Phase 3: Fast Small-Budget Ablations (Pick Winners Before Full Epochs)
 
 Roadmap Phase 4: Full-Scale Training, Baseline Benchmarking & Paper Readiness
 
-- [ ] TODO 4.1 - Select Winning Config & Launch Full Training Run
+- [ ] TODO 4.1 - Select Winning Config & Launch Full Training Run (2026-12-13: `experiments/train_phase4.py` + `scripts/make_phase4_pairs.py` + `experiments/roadmap_phase4_colab.ipynb` ready; pilot gate (1 vs 2 experts) decides the arm before the ~8 GPU-hour main run; T4 run pending; obs #63)
   - Why: Scaling up only after small ablations avoids wasting long GPU sessions on suboptimal settings.
   - Agent instructions: Lock the winning hyperparameters from Phase 3 (M_e, `global_context_dim`, loss weights, task sampling, dictionary freeze/LR schedule, and coherence rule) into a single config/command. Launch full training in a new clean output directory with full checkpointing, per-task validation logging on the fixed clean validation set, and resume-safety checks.
   - Verification: resume verified by step-log continuity (no fresh-run fallback); acceptance gates evaluated on the fixed split.
