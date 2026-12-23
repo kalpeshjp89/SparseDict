@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def _driver(tmp_path: Path):
-    spec = importlib.util.spec_from_file_location("phase4_driver", ROOT / "kaggle" / "phase4_driver.py")
+    spec = importlib.util.spec_from_file_location("phase4_driver", ROOT / "kaggle_runs" / "phase4_driver.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     module.INPUTS = tmp_path / "input"

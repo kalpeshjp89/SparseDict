@@ -1,7 +1,7 @@
 """Push Phase 4 Kaggle runs from this machine (needs ~/.kaggle/kaggle.json).
 
-  python kaggle/push_phase4.py inputs STAGING_DIR   # create/update the private inputs dataset
-  python kaggle/push_phase4.py run N                # push run N (run N>1 continues run N-1)
+  python kaggle_runs/push_phase4.py inputs STAGING_DIR   # create/update the private inputs dataset
+  python kaggle_runs/push_phase4.py run N                # push run N (run N>1 continues run N-1)
 
 STAGING_DIR must contain SparseDict/phase7/... (checkpoints, locked split, Phase 3
 references, Phase 4 state). Runs are private, GPU + internet, and read the SOTS
