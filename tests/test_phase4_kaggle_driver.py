@@ -29,10 +29,11 @@ def _write(path: Path, text: str) -> None:
 
 def test_layout_seeds_inputs_then_previous_run_and_copies_sots(tmp_path: Path) -> None:
     d = _driver(tmp_path)
-    phase4 = "SparseDict/phase7/roadmap_phase4"
-    _write(d.INPUTS / "sparsedict-phase4-inputs" / phase4 / "plan.json", '{"from": "inputs"}')
-    _write(d.INPUTS / "sparsedict-phase4-inputs" / "SparseDict/phase7/stage_c_run4/best.pt", "ckpt")
-    _write(d.INPUTS / "sparsedict-p4-run1" / "drive_mirror" / phase4 / "plan.json", '{"from": "run1"}')
+    # Kaggle unwraps the uploaded SparseDict/ folder: the inputs dataset has phase7/ at its root
+    _write(d.INPUTS / "sparsedict-phase4-inputs" / "phase7/roadmap_phase4/plan.json", '{"from": "inputs"}')
+    _write(d.INPUTS / "sparsedict-phase4-inputs" / "phase7/stage_c_run4/best.pt", "ckpt")
+    _write(d.INPUTS / "sparsedict-p4-run1" / "drive_mirror/SparseDict/phase7/roadmap_phase4/plan.json",
+           '{"from": "run1"}')
     _write(d.INPUTS / d.SOTS_SLUG / "SOTS" / "outdoor" / "gt" / "1.png", "img")
     symlinked = True
     try:

@@ -57,7 +57,7 @@ def input_dirs(name: str) -> list[Path]:
     if not INPUTS.is_dir():
         return []
     found = []
-    for root, dirs, _ in os.walk(INPUTS):
+    for root, dirs, _ in os.walk(INPUTS, followlinks=True):   # Kaggle mounts can be symlinks
         if name in dirs:
             found.append(Path(root) / name)
         if Path(root).name == SOTS_SLUG:   # do not walk the thousands of SOTS images
@@ -67,10 +67,12 @@ def input_dirs(name: str) -> list[Path]:
 
 def setup_layout() -> None:
     MIRROR.mkdir(parents=True, exist_ok=True)
-    phase7 = [p for p in input_dirs("phase7") if p.parent.name == "SparseDict"]
+    # Kaggle unwraps the uploaded SparseDict/ folder, so the inputs dataset holds phase7/ at its root;
+    # earlier runs' outputs keep drive_mirror/SparseDict/phase7.
+    phase7 = [p for p in input_dirs("phase7") if (p / "stage_c_run4").is_dir() or (p / "roadmap_phase4").is_dir()]
     seeds = [p for p in phase7 if "drive_mirror" not in p.parts]      # private inputs dataset
     previous = [p for p in phase7 if "drive_mirror" in p.parts]       # earlier runs' outputs
-    assert seeds, "private inputs dataset (SparseDict/phase7/...) is not attached"
+    assert seeds, "private inputs dataset (phase7/...) is not attached"
     for source in seeds + previous:   # newest state wins
         shutil.copytree(source, MIRROR / "phase7", dirs_exist_ok=True)
         print("seeded from", source, flush=True)
