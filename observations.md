@@ -866,3 +866,19 @@ Keep this file updated as new observations arise.
 
   This is no slower than before.
 - The probe now also frees memory after an out-of-memory error and tries batch sizes 1–16.
+
+## 65. First T4 pilot attempt: Colab took the GPU away (2026-12-23)
+
+- **Before the cut-off:** cells 1–8 passed on the T4.
+  - The locked-split hashes matched.
+  - The leakage guard kept 12,213 rain and 5,519 haze training pairs, after dropping 851 and 184 near copies of test images.
+  - 90 tests passed.
+  - The probe fit every batch size. Batch 16 with 2 experts peaked at 3.76 GiB, at about 4.5 patches/s, the same for every batch size.
+  - The run uses batch 16 × accum 1.
+- **Pilot arm 1 (1 expert, 600 steps):**
+  - Start EMA validation: 26.038 dB.
+  - Loss went from 0.097 to 0.084 by step 150.
+  - At 09:52 UTC the free Colab runtime lost its GPU and the VM was replaced by a CPU-only one, so this was not a trainer error.
+  - The step-100 `latest.pt` is on Drive, so the run resumes from there.
+- **Throughput:** at about 4.5 patches/s, 8 GPU-hours is about 130k patches, similar to run 4's total. The recipe changes (batching, cosine, EMA, augmentation, real pairs) are what distinguish this run, not the amount of data.
+- **Notebook change:** `stream()` now copies all trainer output to `<output-dir>/trainer.log` on Drive and prints the last 30 lines if the trainer fails.
