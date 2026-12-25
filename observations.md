@@ -882,3 +882,19 @@ Keep this file updated as new observations arise.
   - The step-100 `latest.pt` is on Drive, so the run resumes from there.
 - **Throughput:** at about 4.5 patches/s, 8 GPU-hours is about 130k patches, similar to run 4's total. The recipe changes (batching, cosine, EMA, augmentation, real pairs) are what distinguish this run, not the amount of data.
 - **Notebook change:** `stream()` now copies all trainer output to `<output-dir>/trainer.log` on Drive and prints the last 30 lines if the trainer fails.
+
+## 66. Phase 4 pilot v1 failed the gate on Kaggle; recipe v2 (2026-12-23)
+- **Move to Kaggle:** the notebook now runs unattended on a Kaggle T4 through `kaggle_runs/phase4_driver.py`, after free Colab hit its GPU usage limit. Data, tests, probe and both 600-step pilot arms ran in 2.2 GPU-hours.
+- **Gate result:** neither arm passed, so the main run did not start.
+  - Mean benchmark PSNR: arm 1 (one expert) 24.47, arm 2 (two experts) 24.52. The gate needs more than 24.50 (`decayed_frozen`).
+  - Arm 2 failed on Rain100L (-0.11 dB vs the Phase 3 baseline), Rain100H (-0.22) and Urban100 denoise25 (-0.40).
+  - Arm 1 failed on SOTS (-0.45) and the denoise25 cells (-0.35 / -0.41).
+  - Gains: JPEG +0.3 to +0.6, SOTS +0.43 (arm 2), Rain100L +0.35 (arm 1).
+- **Diagnosis:**
+  - **lr 2e-4 is a from-scratch rate.** The training loss rose once the rate peaked (0.084 at step 150, about 0.09 at step 250). Validation was best at the first check in both arms.
+  - **Batch 16 from a single task** made each update favour one task, which raised dehaze and JPEG and lowered denoising.
+- **Recipe v2:**
+  - lr 5e-5.
+  - Batch 4 x accum 4, so each update mixes 4 tasks. The effective batch stays 16 and throughput is unchanged (the probe showed the same patches/s at every batch size).
+  - Same gate, same arms, same 600 steps.
+  - Outputs go to `pilot_v2/`; v1 is kept in `pilot/` (with `pilot_decision_v1.json`).
