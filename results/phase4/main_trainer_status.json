@@ -1,0 +1,8 @@
+{
+  "status": "completed",
+  "global_step": 3500,
+  "total_steps": 3500,
+  "updated_unix": 1798470345.3223412,
+  "best_ema_psnr": 26.21406299028641,
+  "start_psnr": 26.037983065996414
+}

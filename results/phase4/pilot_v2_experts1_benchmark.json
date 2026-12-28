@@ -1,0 +1,314 @@
+{
+  "checkpoint": "/content/drive/MyDrive/SparseDict/phase7/roadmap_phase4/pilot_v2/experts1/best_ema.pt",
+  "model": "MasterMoETopKRestorer (SparseDict)",
+  "load_report": {
+    "model_config": {
+      "d": 64,
+      "atoms_per_expert": 1024,
+      "top_k": 16,
+      "noise_std": 0.1,
+      "aux_weight": 0.01,
+      "entropy_kappa": 0.1,
+      "global_context_dim": 64
+    },
+    "active_experts": 1,
+    "missing_keys": [],
+    "unexpected_keys": []
+  },
+  "tasks": [
+    "sr2",
+    "sr4",
+    "denoise25",
+    "denoise50",
+    "derain",
+    "dehaze",
+    "jpeg"
+  ],
+  "protocol": {
+    "eval_seed": 2027,
+    "max_side": 256,
+    "max_images": 50,
+    "metrics": "8-bit quantized; psnr=RGB, psnr_y/ssim=BT.601 Y, ssim_rgb=per-channel mean; SSIM 11x11 Gaussian sigma 1.5 (skimage parity); SR mod-crop + shave=scale",
+    "synthetic_degradations": {
+      "sr": {
+        "kernel": "bicubic",
+        "antialias": true,
+        "scales": [
+          2,
+          3,
+          4
+        ]
+      },
+      "denoise": {
+        "distribution": "gaussian",
+        "sigmas_255": [
+          15,
+          25,
+          50
+        ]
+      },
+      "derain": {
+        "rain_layer": "data.micro_loader._make_rain_layer",
+        "blend": 0.3
+      },
+      "desnow": {
+        "flake_threshold": 0.995,
+        "dilation_kernel": 3,
+        "blend": 0.75
+      },
+      "dehaze": {
+        "model": "I = J*t + A*(1-t)",
+        "transmission_range": [
+          0.65,
+          0.9
+        ],
+        "airlight_range_per_channel": [
+          0.8,
+          1.0
+        ],
+        "training_option_depth": {
+          "model": "I = J*t(x) + A*(1-t(x)), t(x) = exp(-beta*d(x))",
+          "beta_range": [
+            0.6,
+            2.0
+          ],
+          "depth_range": [
+            0.1,
+            1.0
+          ],
+          "depth_map": "vertical ramp (far at top) + 4x4 bicubic low-frequency field",
+          "airlight_range_per_channel": [
+            0.8,
+            1.0
+          ]
+        }
+      },
+      "lowlight": {
+        "gamma_range": [
+          1.8,
+          2.6
+        ],
+        "noise_std": 0.01
+      },
+      "jpeg": {
+        "quality": 30,
+        "codec": "PIL"
+      }
+    }
+  },
+  "datasets": {
+    "sots_outdoor": {
+      "dataset": "sots_outdoor",
+      "kind": "paired",
+      "num_images": 50,
+      "notes": [
+        "clean: SOTS/outdoor/clear",
+        "degraded: SOTS/outdoor/hazy",
+        "pairs=500 unmatched_inputs=0"
+      ],
+      "tasks": {
+        "dehaze": {
+          "psnr": 21.9196,
+          "psnr_y": 23.5241,
+          "ssim": 0.9225,
+          "ssim_rgb": 0.8867,
+          "num_images": 50,
+          "size_adjusted": 0,
+          "latency_ms": 85.7145
+        }
+      },
+      "fingerprint": "97d2a6d801cfb256ba3d53e521cb0f89daa0dd765a4b6caeed2bdbdb12cc3f5a"
+    },
+    "rain100l": {
+      "dataset": "rain100l",
+      "kind": "paired",
+      "num_images": 50,
+      "notes": [
+        "clean: Outdoor-Rain/test/Rain100L/target",
+        "degraded: Outdoor-Rain/test/Rain100L/input",
+        "pairs=100 unmatched_inputs=0"
+      ],
+      "tasks": {
+        "derain": {
+          "psnr": 25.4127,
+          "psnr_y": 26.8468,
+          "ssim": 0.8074,
+          "ssim_rgb": 0.787,
+          "num_images": 50,
+          "size_adjusted": 0,
+          "latency_ms": 77.1794
+        }
+      },
+      "fingerprint": "b85f2c211b107faa349d68125ae978bf364a7fb360c83aa9f1c6686becee7b13"
+    },
+    "rain100h": {
+      "dataset": "rain100h",
+      "kind": "paired",
+      "num_images": 50,
+      "notes": [
+        "clean: Outdoor-Rain/test/Rain100H/target",
+        "degraded: Outdoor-Rain/test/Rain100H/input",
+        "pairs=100 unmatched_inputs=0"
+      ],
+      "tasks": {
+        "derain": {
+          "psnr": 13.6812,
+          "psnr_y": 15.0354,
+          "ssim": 0.39,
+          "ssim_rgb": 0.3594,
+          "num_images": 50,
+          "size_adjusted": 0,
+          "latency_ms": 77.4706
+        }
+      },
+      "fingerprint": "590a86094e28a4d2cbbceb6c8ed2f26d234667783800c1341a2b3dbad9ec6d54"
+    },
+    "cbsd68": {
+      "dataset": "cbsd68",
+      "kind": "synthetic",
+      "num_images": 50,
+      "notes": [
+        "clean folder: CBSD68/CBSD68-dataset-master/CBSD68/original_png"
+      ],
+      "tasks": {
+        "sr2": {
+          "psnr": 29.7425,
+          "psnr_y": 31.1097,
+          "ssim": 0.8985,
+          "ssim_rgb": 0.8886,
+          "num_images": 50,
+          "size_adjusted": 0,
+          "latency_ms": 19.7255
+        },
+        "sr4": {
+          "psnr": 24.8932,
+          "psnr_y": 26.2716,
+          "ssim": 0.7137,
+          "ssim_rgb": 0.6914,
+          "num_images": 50,
+          "size_adjusted": 0,
+          "latency_ms": 11.4655
+        },
+        "denoise25": {
+          "psnr": 28.577,
+          "psnr_y": 30.6658,
+          "ssim": 0.8437,
+          "ssim_rgb": 0.8059,
+          "num_images": 50,
+          "size_adjusted": 0,
+          "latency_ms": 77.3512
+        },
+        "denoise50": {
+          "psnr": 24.8331,
+          "psnr_y": 26.9591,
+          "ssim": 0.7117,
+          "ssim_rgb": 0.6419,
+          "num_images": 50,
+          "size_adjusted": 0,
+          "latency_ms": 77.3614
+        },
+        "derain": {
+          "psnr": 26.9962,
+          "psnr_y": 28.497,
+          "ssim": 0.9542,
+          "ssim_rgb": 0.9414,
+          "num_images": 50,
+          "size_adjusted": 0,
+          "latency_ms": 77.3251
+        },
+        "dehaze": {
+          "psnr": 24.9356,
+          "psnr_y": 27.0593,
+          "ssim": 0.9501,
+          "ssim_rgb": 0.9196,
+          "num_images": 50,
+          "size_adjusted": 0,
+          "latency_ms": 77.6896
+        },
+        "jpeg": {
+          "psnr": 27.4285,
+          "psnr_y": 29.8304,
+          "ssim": 0.895,
+          "ssim_rgb": 0.8601,
+          "num_images": 50,
+          "size_adjusted": 0,
+          "latency_ms": 77.1852
+        }
+      },
+      "fingerprint": "d59fe0e8939ac3b94a39dfd1b9b9336968abc8b79e14f1133b301ff9d77c12b3"
+    },
+    "urban100": {
+      "dataset": "urban100",
+      "kind": "synthetic",
+      "num_images": 50,
+      "notes": [],
+      "tasks": {
+        "sr2": {
+          "psnr": 25.9251,
+          "psnr_y": 27.4297,
+          "ssim": 0.8728,
+          "ssim_rgb": 0.8641,
+          "num_images": 50,
+          "size_adjusted": 0,
+          "latency_ms": 18.6381
+        },
+        "sr4": {
+          "psnr": 20.94,
+          "psnr_y": 22.4114,
+          "ssim": 0.6226,
+          "ssim_rgb": 0.6032,
+          "num_images": 50,
+          "size_adjusted": 0,
+          "latency_ms": 10.765
+        },
+        "denoise25": {
+          "psnr": 26.7862,
+          "psnr_y": 29.1594,
+          "ssim": 0.8659,
+          "ssim_rgb": 0.8244,
+          "num_images": 50,
+          "size_adjusted": 0,
+          "latency_ms": 72.6989
+        },
+        "denoise50": {
+          "psnr": 23.2508,
+          "psnr_y": 25.4184,
+          "ssim": 0.7409,
+          "ssim_rgb": 0.6753,
+          "num_images": 50,
+          "size_adjusted": 0,
+          "latency_ms": 72.976
+        },
+        "derain": {
+          "psnr": 25.854,
+          "psnr_y": 27.6261,
+          "ssim": 0.9513,
+          "ssim_rgb": 0.9249,
+          "num_images": 50,
+          "size_adjusted": 0,
+          "latency_ms": 73.0513
+        },
+        "dehaze": {
+          "psnr": 22.7749,
+          "psnr_y": 24.5888,
+          "ssim": 0.9378,
+          "ssim_rgb": 0.8947,
+          "num_images": 50,
+          "size_adjusted": 0,
+          "latency_ms": 72.911
+        },
+        "jpeg": {
+          "psnr": 25.2381,
+          "psnr_y": 27.7994,
+          "ssim": 0.897,
+          "ssim_rgb": 0.8499,
+          "num_images": 50,
+          "size_adjusted": 0,
+          "latency_ms": 72.4002
+        }
+      },
+      "fingerprint": "d115ef7ab7a78a3e1ef001d3ba940b9fd8fa0d78ab0c6c3c52f34622b520bd57"
+    }
+  },
+  "baselines": {}
+}
