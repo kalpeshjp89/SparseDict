@@ -39,10 +39,13 @@ import os
 import random
 import sys
 import time
+import types
+import gc
 from pathlib import Path
 from typing import Any
 
 import torch
+from torch.utils.checkpoint import checkpoint
 from torch.utils.data import DataLoader, Dataset
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -287,6 +290,50 @@ def append_jsonl(path: Path, record: dict[str, Any]) -> None:
 # Probe
 # ---------------------------------------------------------------------------
 
+
+# ---------------------------------------------------------------------------
+# Memory: token-chunked, recomputed dictionary attention (same maths)
+# ---------------------------------------------------------------------------
+
+def _chunked_mixture(self, query_tokens, branch, bank, top_k, gates=None):
+    """Run the per-token dictionary mixture in token chunks.
+
+    Every token's top-k mixture is independent of the other tokens, so
+    splitting the token axis gives the same result. With gradients on, each
+    chunk is recomputed in the backward pass (activation checkpointing), so
+    the (tokens x atoms) score tensors of only one chunk are alive at a time.
+    The router noise is drawn before this call, so recomputation is exact.
+    """
+    original = type(self)._mixture
+    batch, tokens = query_tokens.shape[:2]
+    chunk = max(256, int(self.token_chunk) // max(1, batch))
+    if self.token_chunk <= 0 or tokens <= chunk:
+        if torch.is_grad_enabled() and self.token_chunk > 0:
+            return checkpoint(original, self, query_tokens, branch, bank, top_k, gates,
+                              use_reentrant=False)
+        return original(self, query_tokens, branch, bank, top_k, gates)
+    outputs = []
+    for start in range(0, tokens, chunk):
+        q = query_tokens[:, start:start + chunk]
+        g = None if gates is None else gates[:, start:start + chunk]
+        if torch.is_grad_enabled():
+            outputs.append(checkpoint(original, self, q, branch, bank, top_k, g,
+                                      use_reentrant=False))
+        else:
+            outputs.append(original(self, q, branch, bank, top_k, g))
+    return torch.cat(outputs, dim=1)
+
+
+def enable_token_chunking(model, token_chunk: int) -> None:
+    """Patch this model instance only; weights and state_dict are unchanged."""
+    dual = model.dual_domain
+    dual.token_chunk = int(token_chunk)
+    if token_chunk > 0:
+        dual._mixture = types.MethodType(_chunked_mixture, dual)
+    elif "_mixture" in dual.__dict__:
+        del dual._mixture
+
+
 def probe(model, args, device) -> dict[str, Any]:
     """Peak memory and speed of forward+backward per batch size (worst case: 1x scale)."""
     results: dict[str, Any] = {}
@@ -319,6 +366,12 @@ def probe(model, args, device) -> dict[str, Any]:
                                 "patches_per_second": batch / seconds, "peak_gib": peak}
             except torch.cuda.OutOfMemoryError:
                 results[key] = {"ok": False, "error": "out of memory"}
+            finally:
+                image = losses = None
+                optimizer.zero_grad(set_to_none=True)
+                gc.collect()
+                if device.type == "cuda":
+                    torch.cuda.empty_cache()
             print(key, json.dumps(results[key]), flush=True)
     optimizer.zero_grad(set_to_none=True)
     return results
@@ -367,6 +420,9 @@ def build_parser() -> argparse.ArgumentParser:
                         help="measure memory/speed for these batch sizes and exit")
     parser.add_argument("--probe-experts", type=int, nargs="+", default=[1, 2])
     parser.add_argument("--probe-steps", type=int, default=5)
+    parser.add_argument("--token-chunk", type=int, default=4096,
+                        help="tokens (summed over the batch) per recomputed attention chunk; "
+                             "0 = off. Same maths, much less memory")
     return parser
 
 
@@ -386,11 +442,13 @@ def main(argv: list[str] | None = None) -> int:
     model, report = load_model(args.init_checkpoint, device, global_context_dim=args.global_context_dim)
     model_config = report["model_config"]
     model.dual_domain.dictionary.requires_grad_(False)
+    enable_token_chunking(model, args.token_chunk)
 
     if args.probe_batch_sizes:
         results = probe(model, args, device)
         args.output_dir.mkdir(parents=True, exist_ok=True)
-        _atomic_json(args.output_dir / "probe.json", {"patch_size": args.patch_size, "results": results})
+        _atomic_json(args.output_dir / "probe.json", {"patch_size": args.patch_size,
+                     "token_chunk": args.token_chunk, "results": results})
         return 0
 
     synthetic = UniversalRestorationDataset(args.train_manifest, args.patch_size, args.seed)
@@ -416,6 +474,7 @@ def main(argv: list[str] | None = None) -> int:
     latest = output / "latest.pt"
     steps_log, metrics_log = output / "steps.jsonl", output / "metrics.jsonl"
     ema = copy.deepcopy(model)
+    enable_token_chunking(ema, args.token_chunk)
     optimizer = make_optimizer(model, args)
     config = run_config(args)
     history: list[dict[str, Any]] = []

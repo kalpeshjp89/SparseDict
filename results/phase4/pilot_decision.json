@@ -1,0 +1,32 @@
+{
+ "arms": {
+  "1": {
+   "passed": false,
+   "checks": {
+    "mean_above_mean_reference": true,
+    "real_pairs_above_floor": false,
+    "no_cell_below_floor_minus_tolerance": false
+   },
+   "candidate_mean": 24.658158823529412,
+   "mean_reference_mean": 24.502152941176472,
+   "worst_cell": "urban100/denoise25",
+   "worst_delta_db": -0.4464000000000006,
+   "cells": 17
+  },
+  "2": {
+   "passed": false,
+   "checks": {
+    "mean_above_mean_reference": true,
+    "real_pairs_above_floor": false,
+    "no_cell_below_floor_minus_tolerance": false
+   },
+   "candidate_mean": 24.5685,
+   "mean_reference_mean": 24.502152941176472,
+   "worst_cell": "urban100/denoise25",
+   "worst_delta_db": -0.542900000000003,
+   "cells": 17
+  }
+ },
+ "winner_active_experts": 1,
+ "override": "strict gate failed; owner chose to continue with the best-mean arm (experts=1)"
+}

@@ -848,3 +848,95 @@ Keep this file updated as new observations arise.
     36 skipped before the gate helper was added; a CPU smoke run on run-4
     `best.pt` (batch 2, accum 2, top-2, real pairs) raised EMA validation
     34.11 -> 34.36 dB in 2 steps on toy images.
+
+## 64. Phase 4 probe ran out of memory at every batch size (2026-12-22)
+
+- **What happened:** on the T4, the first probe went out of memory at every setting (batch 2/4/8/12, with 1 or 2 experts), even batch 2 with 1 expert.
+- **Cause:** the dictionary attention builds dense score tensors (tokens × 1,024–2,048 atoms), several times over.
+  - On CPU, one 144×144 patch needs about 7 GiB for forward + backward. That is why run 4 could only train with batch 1.
+- **Fix:** `train_phase4.py --token-chunk 4096` (on by default) runs the per-token mixture in token chunks and recomputes each chunk in the backward pass (activation checkpointing).
+  - The maths is the same: outputs are identical, gradients differ by at most about 1e-11, and there is a new test for this.
+  - The weights and architecture are unchanged.
+- **Memory after the fix (CPU):**
+
+  | Setting | Memory |
+  |---|---|
+  | batch 8, 2 experts | about 2.6 GiB |
+  | batch 1 (before: about 7 GiB) | 2.1 GiB |
+
+  This is no slower than before.
+- The probe now also frees memory after an out-of-memory error and tries batch sizes 1–16.
+
+## 65. First T4 pilot attempt: Colab took the GPU away (2026-12-23)
+
+- **Before the cut-off:** cells 1–8 passed on the T4.
+  - The locked-split hashes matched.
+  - The leakage guard kept 12,213 rain and 5,519 haze training pairs, after dropping 851 and 184 near copies of test images.
+  - 90 tests passed.
+  - The probe fit every batch size. Batch 16 with 2 experts peaked at 3.76 GiB, at about 4.5 patches/s, the same for every batch size.
+  - The run uses batch 16 × accum 1.
+- **Pilot arm 1 (1 expert, 600 steps):**
+  - Start EMA validation: 26.038 dB.
+  - Loss went from 0.097 to 0.084 by step 150.
+  - At 09:52 UTC the free Colab runtime lost its GPU and the VM was replaced by a CPU-only one, so this was not a trainer error.
+  - The step-100 `latest.pt` is on Drive, so the run resumes from there.
+- **Throughput:** at about 4.5 patches/s, 8 GPU-hours is about 130k patches, similar to run 4's total. The recipe changes (batching, cosine, EMA, augmentation, real pairs) are what distinguish this run, not the amount of data.
+- **Notebook change:** `stream()` now copies all trainer output to `<output-dir>/trainer.log` on Drive and prints the last 30 lines if the trainer fails.
+
+## 66. Phase 4 pilot v1 failed the gate on Kaggle; recipe v2 (2026-12-23)
+- **Move to Kaggle:** the notebook now runs unattended on a Kaggle T4 through `kaggle_runs/phase4_driver.py`, after free Colab hit its GPU usage limit. Data, tests, probe and both 600-step pilot arms ran in 2.2 GPU-hours.
+- **Gate result:** neither arm passed, so the main run did not start.
+  - Mean benchmark PSNR: arm 1 (one expert) 24.47, arm 2 (two experts) 24.52. The gate needs more than 24.50 (`decayed_frozen`).
+  - Arm 2 failed on Rain100L (-0.11 dB vs the Phase 3 baseline), Rain100H (-0.22) and Urban100 denoise25 (-0.40).
+  - Arm 1 failed on SOTS (-0.45) and the denoise25 cells (-0.35 / -0.41).
+  - Gains: JPEG +0.3 to +0.6, SOTS +0.43 (arm 2), Rain100L +0.35 (arm 1).
+- **Diagnosis:**
+  - **lr 2e-4 is a from-scratch rate.** The training loss rose once the rate peaked (0.084 at step 150, about 0.09 at step 250). Validation was best at the first check in both arms.
+  - **Batch 16 from a single task** made each update favour one task, which raised dehaze and JPEG and lowered denoising.
+- **Recipe v2:**
+  - lr 5e-5.
+  - Batch 4 x accum 4, so each update mixes 4 tasks. The effective batch stays 16 and throughput is unchanged (the probe showed the same patches/s at every batch size).
+  - Same gate, same arms, same 600 steps.
+  - Outputs go to `pilot_v2/`; v1 is kept in `pilot/` (with `pilot_decision_v1.json`).
+
+## 67. Phase 4 pilot v2 result and the one-session main run (2026-12-28)
+- **Pilot v2 (lr 5e-5, 4 tasks per update)** also missed the strict gate, but it beat v1 clearly.
+  - Mean PSNR: arm 1 (one expert) 24.66 and arm 2 (two experts) 24.57, against 24.47 for the Phase 3 baseline and 24.50 for `decayed_frozen`.
+  - Arm 1 against the baseline: SOTS +1.71 dB, CBSD68 dehaze +1.67, Urban100 dehaze +0.80, CBSD68 denoise50 +0.33, Rain100H +0.06.
+  - Arm 1 losses: Urban100 denoise25 -0.45, CBSD68 denoise25 -0.27, JPEG -0.27 / -0.23, Rain100L -0.22.
+  - Arm 1 wins 10 of 17 cells against the baseline and 11 of 17 against `decayed_frozen`.
+  - The denoise25 loss appears in all four pilot arms, so it is a task trade-off with this frozen dictionary, not noise.
+- **Owner's decision:** close Phase 4 with one GPU session.
+  - A main run of about 3 GPU-hours (3,500 steps) with recipe v2 and one expert. The gate is overridden and the override is recorded in `pilot_decision.json`.
+  - The final benchmark uses the Phase 3 protocol, the one behind every reference number.
+  - The full-resolution, full-test-set evaluation is left as follow-up because it does not fit in the same session.
+
+## 68. Phase 4 final result: best variant so far, 10/17 cells above the Phase 3 baseline (2026-12-28)
+- **Run:**
+  - One free-Colab T4 session (Kaggle stayed queued).
+  - Recipe v2: lr 5e-5, batch 4 x accum 4 (4 tasks per update), cosine schedule, EMA 0.999, one expert, real pairs at p=0.7.
+  - 3,500 steps, starting from `final_incoherent.pth` with the dictionary frozen (mu 0.1985).
+  - The run paused itself at step 3,240 to protect the session and resumed exactly from there.
+- **Validation (EMA, 13 groups):**
+  - 26.04 at the start; 26.11 / 26.21 / 26.14 / 26.17 / 26.21 / 26.17 at steps 1000-3500.
+  - `best_ema.pt` is the step-1500 checkpoint (26.21).
+  - The step-1500 to step-2000 dip came from synthetic vs real haze trading off (-0.6 / +0.7 dB), within the noise of 24 samples per group.
+- **Benchmark, Phase 3 protocol (50 images, 256 px):**
+  - Mean PSNR **24.73**, against 24.47 for the Phase 3 baseline, 24.50 for `decayed_frozen` and 24.66 for pilot v2.
+  - Mean SSIM 0.829, against 0.824 / 0.826.
+  - Above the baseline on 10 of 17 cells and above `decayed_frozen` on 13 of 17.
+- **Gains vs the Phase 3 baseline:**
+  - SOTS dehaze +2.08 dB (20.21 to 22.29).
+  - CBSD68 dehaze +1.61; Urban100 dehaze +0.60.
+  - CBSD68 denoise50 +0.57; Urban100 denoise50 +0.38; CBSD68 denoise25 +0.18.
+  - SR +0.00 to +0.07.
+- **Losses vs the Phase 3 baseline:**
+  - JPEG -0.30 (CBSD68) / -0.24 (Urban100).
+  - Rain100L -0.29; Rain100H -0.11.
+  - Urban100 denoise25 -0.11; CBSD68 / Urban100 derain -0.08 / -0.03.
+- **Real-image dehaze check** (`dehaze_diagnostic.json`, 16 SOTS pairs): 22.26 dB mean.
+- **Caveats for the paper:**
+  - The strict pilot gate (every cell within 0.15 dB of the baseline) was overridden by the owner (`pilot_decision.json`).
+  - CBSD68 and SOTS overlap the start checkpoint's training data, as in earlier phases.
+  - The full-resolution, full-test-set evaluation (TODO 4.2) is still to do.
+- **Files:** `results/phase4/`.

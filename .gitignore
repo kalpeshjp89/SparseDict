@@ -36,3 +36,7 @@ wheels/
 .DS_Store
 Thumbs.db
 .history/
+
+# Local workspace files and temporary upload copies
+*.code-workspace
+.p4_upload/
