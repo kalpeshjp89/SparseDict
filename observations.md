@@ -898,3 +898,15 @@ Keep this file updated as new observations arise.
   - Batch 4 x accum 4, so each update mixes 4 tasks. The effective batch stays 16 and throughput is unchanged (the probe showed the same patches/s at every batch size).
   - Same gate, same arms, same 600 steps.
   - Outputs go to `pilot_v2/`; v1 is kept in `pilot/` (with `pilot_decision_v1.json`).
+
+## 67. Phase 4 pilot v2 result and the one-session main run (2026-12-28)
+- **Pilot v2 (lr 5e-5, 4 tasks per update)** also missed the strict gate, but it beat v1 clearly.
+  - Mean PSNR: arm 1 (one expert) 24.66 and arm 2 (two experts) 24.57, against 24.47 for the Phase 3 baseline and 24.50 for `decayed_frozen`.
+  - Arm 1 against the baseline: SOTS +1.71 dB, CBSD68 dehaze +1.67, Urban100 dehaze +0.80, CBSD68 denoise50 +0.33, Rain100H +0.06.
+  - Arm 1 losses: Urban100 denoise25 -0.45, CBSD68 denoise25 -0.27, JPEG -0.27 / -0.23, Rain100L -0.22.
+  - Arm 1 wins 10 of 17 cells against the baseline and 11 of 17 against `decayed_frozen`.
+  - The denoise25 loss appears in all four pilot arms, so it is a task trade-off with this frozen dictionary, not noise.
+- **Owner's decision:** close Phase 4 with one GPU session.
+  - A main run of about 3 GPU-hours (3,500 steps) with recipe v2 and one expert. The gate is overridden and the override is recorded in `pilot_decision.json`.
+  - The final benchmark uses the Phase 3 protocol, the one behind every reference number.
+  - The full-resolution, full-test-set evaluation is left as follow-up because it does not fit in the same session.
